@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Build outputs
+dist/
+build/
+.expo/
+.expo-shared/
+web-build/
+android/
+ios/
+coverage/
+*.tsbuildinfo
+
+# Python AI environment
+.venv/
+.pytest_cache/
+__pycache__/
+
+# Logs & Runtime uploads
+logs/
+*.log
+uploads/
+tmp/
+temp/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

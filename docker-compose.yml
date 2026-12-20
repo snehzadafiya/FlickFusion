@@ -1,0 +1,171 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: flickfusion-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-flickfusion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flickfusion_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-flickfusion}
+    ports:
+      - '5432:5432'
+    volumes:
+      - flickfusion_pgdata:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-flickfusion} -d ${POSTGRES_DB:-flickfusion}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: flickfusion-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - flickfusion_redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai-service:
+    profiles: ['production']
+    build:
+      context: .
+      dockerfile: services/ai-service/Dockerfile
+    container_name: flickfusion-ai-service
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-base}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports:
+      - '8000:8000'
+    volumes:
+      - flickfusion_storage:/app/storage:ro
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:8000/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  api:
+    profiles: ['production']
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: flickfusion-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-flickfusion}:${POSTGRES_PASSWORD:-flickfusion_dev_password}@postgres:5432/${POSTGRES_DB:-flickfusion}?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set strong 32+ char JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set strong 32+ char JWT_REFRESH_SECRET}
+      MEDIA_TOKEN_SECRET: ${MEDIA_TOKEN_SECRET:?Set strong 32+ char MEDIA_TOKEN_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      API_PORT: 4000
+      API_HOST: 0.0.0.0
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:8080}
+      WEB_APP_URL: ${WEB_APP_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
+      AI_SERVICE_URL: http://ai-service:8000
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      STUN_SERVER_URL: ${STUN_SERVER_URL:-stun:stun.l.google.com:19302}
+      TURN_SERVER_URL: ${TURN_SERVER_URL:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+      REMOTE_RELAY_ENABLED: ${REMOTE_RELAY_ENABLED:-true}
+      MEDIA_STORAGE_PATH: /app/storage/media
+      AVATAR_STORAGE_PATH: /app/storage/avatars
+      THUMBNAIL_STORAGE_PATH: /app/storage/thumbnails
+      HLS_STORAGE_PATH: /app/storage/hls
+      SUBTITLE_STORAGE_PATH: /app/storage/subtitles
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+    ports:
+      - '4000:4000'
+    volumes:
+      - flickfusion_storage:/app/storage
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4000/api/health']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  media-worker:
+    profiles: ['production']
+    build:
+      context: .
+      dockerfile: services/media-worker/Dockerfile
+    container_name: flickfusion-media-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-flickfusion}:${POSTGRES_PASSWORD:-flickfusion_dev_password}@postgres:5432/${POSTGRES_DB:-flickfusion}?schema=public
+      REDIS_URL: redis://redis:6379
+      MEDIA_STORAGE_PATH: /app/storage/media
+      THUMBNAIL_STORAGE_PATH: /app/storage/thumbnails
+      HLS_STORAGE_PATH: /app/storage/hls
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+    volumes:
+      - flickfusion_storage:/app/storage
+
+  web:
+    profiles: ['production']
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: /api
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+    container_name: flickfusion-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '8080:80'
+
+  coturn:
+    profiles: ['turn']
+    image: coturn/coturn:4.6.2-alpine
+    container_name: flickfusion-coturn
+    restart: unless-stopped
+    ports:
+      - '3478:3478/udp'
+      - '3478:3478/tcp'
+      - '5349:5349/tcp'
+      - '49160-49200:49160-49200/udp'
+    command:
+      - '-c'
+      - '/etc/coturn/turnserver.conf'
+      - '--user=${TURN_USERNAME:-flickfusion}:${TURN_CREDENTIAL:-change_me_turn_secret}'
+    volumes:
+      - ./infrastructure/docker/coturn.conf:/etc/coturn/turnserver.conf:ro
+
+volumes:
+  flickfusion_pgdata:
+  flickfusion_redisdata:
+  flickfusion_storage:

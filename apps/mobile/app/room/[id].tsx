@@ -1,0 +1,923 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { FlickFusionApiError } from '@flickfusion/api-client';
+import {
+  computeDriftCorrection,
+  parseSubtitleCues,
+  projectPlaybackPosition,
+  type SubtitleCue,
+} from '@flickfusion/config';
+import {
+  SOCKET_EVENTS,
+  type MediaItemDto,
+  type MessageDto,
+  type RoomSocketSyncPayload,
+  type StreamAccessDto,
+  type WatchRoomDto,
+} from '@flickfusion/shared-types';
+import type { Socket } from 'socket.io-client';
+import { MobileAiDrawer } from '../../src/components/MobileAiDrawer';
+import { mobileApiClient, resolveMobileAssetUrl } from '../../src/lib/api';
+import {
+  connectMobileSocket,
+  getMobileClockOffsetMs,
+  syncMobileClock,
+} from '../../src/lib/socket';
+import { useMobileVoice } from '../../src/lib/voiceEngine';
+import { useMobileAuthStore } from '../../src/store/authStore';
+
+const MOBILE_REACTIONS = ['🔥', '😂', '❤️', '😮', '👏'] as const;
+
+interface RoomSyncedPlayerProps {
+  playableUrl: string;
+  isHost: boolean;
+  videoViewRef: React.RefObject<VideoView | null>;
+  activeCueText?: string | null;
+  onPlayerReady: (player: VideoPlayer | null) => void;
+  onSyncTrigger: (player: VideoPlayer) => void;
+  onStreamError: (message: string | null) => void;
+}
+
+function RoomSyncedPlayer({
+  playableUrl,
+  isHost,
+  videoViewRef,
+  activeCueText,
+  onPlayerReady,
+  onSyncTrigger,
+  onStreamError,
+}: RoomSyncedPlayerProps) {
+  const [playerStatus, setPlayerStatus] = useState<'idle' | 'loading' | 'readyToPlay' | 'error'>(
+    'loading',
+  );
+  const player = useVideoPlayer(playableUrl, (p) => {
+    p.loop = false;
+  });
+
+  useEffect(() => {
+    onPlayerReady(player);
+    onSyncTrigger(player);
+
+    const sub = player.addListener('statusChange', ({ status, error }) => {
+      setPlayerStatus(status);
+      if (status === 'readyToPlay') {
+        onStreamError(null);
+        onSyncTrigger(player);
+      } else if (status === 'error') {
+        onStreamError(
+          error?.message ||
+            'Unable to stream this video from host. Verify the laptop host is running on the same Wi-Fi.',
+        );
+      }
+    });
+
+    return () => {
+      sub.remove();
+      onPlayerReady(null);
+    };
+  }, [player, onPlayerReady, onSyncTrigger, onStreamError]);
+
+  return (
+    <View style={{ position: 'relative', backgroundColor: '#000000' }}>
+      <VideoView
+        ref={videoViewRef}
+        player={player}
+        style={{ width: '100%', aspectRatio: 16 / 9 }}
+        nativeControls={isHost}
+        allowsPictureInPicture
+        contentFit="contain"
+      />
+      {playerStatus === 'loading' && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            borderRadius: 999,
+            backgroundColor: 'rgba(11,13,23,0.8)',
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+          }}
+        >
+          <ActivityIndicator size="small" color="#A855F7" />
+          <Text style={{ fontSize: 11, color: '#F8FAFC' }}>Loading stream...</Text>
+        </View>
+      )}
+      {activeCueText && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            bottom: 14,
+            left: 12,
+            right: 12,
+            alignItems: 'center',
+          }}
+        >
+          <Text
+            style={{
+              backgroundColor: 'rgba(11,13,23,0.84)',
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              textAlign: 'center',
+              fontSize: 13,
+              fontWeight: '600',
+              color: '#FFFFFF',
+            }}
+          >
+            {activeCueText}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+export default function MobileWatchRoomScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const user = useMobileAuthStore((s) => s.user);
+  const videoViewRef = useRef<VideoView | null>(null);
+  const playerRef = useRef<VideoPlayer | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+  const latestSyncRef = useRef<RoomSocketSyncPayload | null>(null);
+  const playableUrlRef = useRef<string>('');
+  const roomMediaIdRef = useRef<string | null>(null);
+
+  const [room, setRoom] = useState<WatchRoomDto | null>(null);
+  const [stream, setStream] = useState<StreamAccessDto | null>(null);
+  const [useRelayStream, setUseRelayStream] = useState(false);
+  const [myLibrary, setMyLibrary] = useState<MediaItemDto[]>([]);
+  const [messages, setMessages] = useState<MessageDto[]>([]);
+  const [tab, setTab] = useState<'chat' | 'participants' | 'ai'>('chat');
+  const [chatInput, setChatInput] = useState('');
+  const [lastBurst, setLastBurst] = useState<string | null>(null);
+  const [isLandscape, setIsLandscape] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [activeSubId, setActiveSubId] = useState<string>('off');
+  const [subCues, setSubCues] = useState<SubtitleCue[]>([]);
+  const [currentSec, setCurrentSec] = useState(0);
+
+  const {
+    voiceActive,
+    isMuted,
+    voiceError,
+    nativeAudioSupported,
+    roomParticipants: voiceParticipants,
+    joinRoomVoice,
+    leaveRoomVoice,
+    toggleMute,
+  } = useMobileVoice({
+    currentUserId: user?.id ?? null,
+    roomId: id ?? null,
+  });
+
+  const isHost = room?.hostId === user?.id;
+
+  const playableUrl = useMemo(() => {
+    if (!stream) return '';
+    if (useRelayStream && stream.remoteRelayUrl) {
+      return resolveMobileAssetUrl(stream.remoteRelayUrl) ?? stream.remoteRelayUrl;
+    }
+    return resolveMobileAssetUrl(stream.streamUrl) ?? stream.streamUrl;
+  }, [stream, useRelayStream]);
+
+  const availableSubtitles = useMemo(
+    () => stream?.subtitles ?? room?.media?.subtitles ?? [],
+    [stream?.subtitles, room?.media?.subtitles],
+  );
+
+  useEffect(() => {
+    if (availableSubtitles.length === 0) {
+      setActiveSubId('off');
+      setSubCues([]);
+      return;
+    }
+    setActiveSubId((prev) => {
+      if (prev === 'off') {
+        const preferred = availableSubtitles.find((s) => s.isDefault) ?? availableSubtitles[0];
+        return preferred?.id ?? 'off';
+      }
+      if (availableSubtitles.some((s) => s.id === prev)) return prev;
+      return availableSubtitles[0]?.id ?? 'off';
+    });
+  }, [availableSubtitles]);
+
+  useEffect(() => {
+    if (activeSubId === 'off') {
+      setSubCues([]);
+      return;
+    }
+    const track = availableSubtitles.find((s) => s.id === activeSubId);
+    const subUrl = track ? resolveMobileAssetUrl(track.fileUrl) : null;
+    if (!subUrl) {
+      setSubCues([]);
+      return;
+    }
+    let cancelled = false;
+    void fetch(subUrl)
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((txt) => {
+        if (!cancelled && txt) {
+          setSubCues(parseSubtitleCues(txt));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSubId, availableSubtitles]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const pos = playerRef.current?.currentTime;
+      if (typeof pos === 'number' && Number.isFinite(pos)) {
+        setCurrentSec(pos);
+      }
+    }, 350);
+    return () => clearInterval(timer);
+  }, []);
+
+  const activeCueText = useMemo(() => {
+    if (subCues.length === 0) return null;
+    return subCues.find((c) => currentSec >= c.startSec && currentSec <= c.endSec)?.text ?? null;
+  }, [subCues, currentSec]);
+
+  useEffect(() => {
+    playableUrlRef.current = playableUrl;
+  }, [playableUrl]);
+
+  useEffect(() => {
+    roomMediaIdRef.current = room?.mediaId ?? null;
+  }, [room?.mediaId]);
+
+  const applySyncToPlayer = useCallback(
+    (targetPlayer: VideoPlayer | null, sync: RoomSocketSyncPayload | null, forceSeek = false) => {
+      if (sync) {
+        latestSyncRef.current = sync;
+      }
+      const activeSync = sync ?? latestSyncRef.current;
+      if (!targetPlayer || !activeSync || !playableUrlRef.current) return;
+
+      const nowServerMs = Date.now() + getMobileClockOffsetMs();
+      const targetPos = projectPlaybackPosition(activeSync, nowServerMs);
+      const drift = computeDriftCorrection(
+        targetPlayer.currentTime || 0,
+        targetPos,
+        forceSeek ? 0.4 : 0.9,
+      );
+      if (drift.action === 'seek') {
+        targetPlayer.currentTime = targetPos;
+      }
+      if (targetPlayer.playbackRate !== activeSync.playbackRate) {
+        targetPlayer.playbackRate = activeSync.playbackRate;
+      }
+      if (activeSync.isPlaying) {
+        targetPlayer.play();
+      } else {
+        targetPlayer.pause();
+      }
+    },
+    [],
+  );
+
+  const applySyncPayload = useCallback(
+    (sync: RoomSocketSyncPayload, forceSeek = false) => {
+      applySyncToPlayer(playerRef.current, sync, forceSeek);
+    },
+    [applySyncToPlayer],
+  );
+
+  const handlePlayerReady = useCallback((p: VideoPlayer | null) => {
+    playerRef.current = p;
+  }, []);
+
+  const handleSyncTrigger = useCallback(
+    (p: VideoPlayer) => {
+      applySyncToPlayer(p, latestSyncRef.current, true);
+    },
+    [applySyncToPlayer],
+  );
+
+  const loadStream = useCallback(async () => {
+    if (!id) return;
+    try {
+      const access = await mobileApiClient.rooms.getStreamAccess(id);
+      setStream(access);
+      setStatusMsg(null);
+    } catch (err) {
+      setStream(null);
+      setStatusMsg(
+        err instanceof FlickFusionApiError ? err.message : 'Host has not picked a video yet',
+      );
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !user) return;
+    let active = true;
+    setLoading(true);
+    void (async () => {
+      try {
+        const existing = await mobileApiClient.rooms.get(id).then((r) => r.room).catch(() => null);
+        const fetched =
+          existing && existing.participants.some((p) => p.userId === user.id)
+            ? existing
+            : await mobileApiClient.rooms.join(id).then((r) => r.room);
+        if (!active) return;
+        setRoom(fetched);
+        if (fetched.playbackState) {
+          latestSyncRef.current = {
+            ...fetched.playbackState,
+            roomId: fetched.id,
+            mediaId: fetched.mediaId,
+          };
+        }
+
+        if (fetched.conversationId) {
+          const msgRes = await mobileApiClient.messages.list(fetched.conversationId, { limit: 60 });
+          if (active) setMessages(msgRes.messages);
+        }
+
+        const libRes = await mobileApiClient.media.list({ includeSamples: true, pageSize: 20 });
+        if (active) setMyLibrary(libRes.items);
+
+        if (fetched.mediaId) {
+          await loadStream();
+        }
+      } catch (err) {
+        if (active) {
+          setStatusMsg(err instanceof FlickFusionApiError ? err.message : 'Unable to enter room');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
+        () => undefined,
+      );
+    };
+  }, [id, user, loadStream]);
+
+  useEffect(() => {
+    if (!room?.id) return;
+    let mounted = true;
+    let cleanupRoomSocket: (() => void) | null = null;
+
+    void connectMobileSocket().then(async (socket) => {
+      if (!mounted || !socket) return;
+      socketRef.current = socket;
+
+      await syncMobileClock(socket);
+      const joinRoomAndSync = () => {
+        socket.emit(SOCKET_EVENTS.ROOM_JOIN, { roomId: room.id });
+        if (room.conversationId) {
+          void mobileApiClient.messages
+            .list(room.conversationId, { limit: 60 })
+            .then((res) => {
+              if (mounted) setMessages(res.messages);
+            })
+            .catch(() => undefined);
+        }
+      };
+
+      joinRoomAndSync();
+
+      const onRoomState = (payload: {
+        room: WatchRoomDto;
+        playbackState: WatchRoomDto['playbackState'];
+      }) => {
+        if (payload.room?.id !== room.id) return;
+        setRoom(payload.room);
+        if (payload.room.mediaId && !playableUrlRef.current) {
+          void loadStream();
+        }
+        if (payload.playbackState) {
+          applySyncPayload(
+            { ...payload.playbackState, roomId: room.id, mediaId: payload.room.mediaId },
+            true,
+          );
+        }
+      };
+
+      const onVideoSync = (payload: RoomSocketSyncPayload) => {
+        if (payload.roomId === room.id) {
+          applySyncPayload(payload, true);
+        }
+      };
+
+      const onVideoChange = (payload: RoomSocketSyncPayload) => {
+        if (payload.roomId === room.id) {
+          void loadStream();
+          applySyncPayload(payload, true);
+        }
+      };
+
+      const onRoomUpdated = (payload: { room: WatchRoomDto }) => {
+        if (payload.room?.id === room.id) {
+          const prevMediaId = roomMediaIdRef.current;
+          setRoom(payload.room);
+          if (payload.room.mediaId && payload.room.mediaId !== prevMediaId) {
+            void loadStream();
+          }
+        }
+      };
+
+      const onRoomClosed = (payload: { roomId: string }) => {
+        if (payload.roomId === room.id) router.replace('/(tabs)/rooms');
+      };
+
+      const onRoomKicked = (payload: { roomId: string }) => {
+        if (payload.roomId === room.id) router.replace('/(tabs)/rooms');
+      };
+
+      const onRoomChat = (msg: MessageDto) => {
+        if (msg.conversationId === room.conversationId) {
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+        }
+      };
+
+      const onReaction = (payload: { roomId: string; emoji: string; username: string }) => {
+        if (payload.roomId === room.id) {
+          setLastBurst(`${payload.emoji} @${payload.username}`);
+          setTimeout(() => setLastBurst(null), 2200);
+        }
+      };
+
+      socket.on('connect', joinRoomAndSync);
+      socket.on(SOCKET_EVENTS.ROOM_STATE, onRoomState);
+      socket.on(SOCKET_EVENTS.VIDEO_SYNC, onVideoSync);
+      socket.on(SOCKET_EVENTS.VIDEO_CHANGE, onVideoChange);
+      socket.on(SOCKET_EVENTS.ROOM_UPDATED, onRoomUpdated);
+      socket.on(SOCKET_EVENTS.ROOM_CLOSED, onRoomClosed);
+      socket.on(SOCKET_EVENTS.ROOM_KICKED, onRoomKicked);
+      socket.on(SOCKET_EVENTS.CHAT_MESSAGE, onRoomChat);
+      socket.on(SOCKET_EVENTS.ROOM_REACTION, onReaction);
+
+      cleanupRoomSocket = () => {
+        socket.emit(SOCKET_EVENTS.ROOM_LEAVE, { roomId: room.id });
+        socket.off('connect', joinRoomAndSync);
+        socket.off(SOCKET_EVENTS.ROOM_STATE, onRoomState);
+        socket.off(SOCKET_EVENTS.VIDEO_SYNC, onVideoSync);
+        socket.off(SOCKET_EVENTS.VIDEO_CHANGE, onVideoChange);
+        socket.off(SOCKET_EVENTS.ROOM_UPDATED, onRoomUpdated);
+        socket.off(SOCKET_EVENTS.ROOM_CLOSED, onRoomClosed);
+        socket.off(SOCKET_EVENTS.ROOM_KICKED, onRoomKicked);
+        socket.off(SOCKET_EVENTS.CHAT_MESSAGE, onRoomChat);
+        socket.off(SOCKET_EVENTS.ROOM_REACTION, onReaction);
+      };
+    });
+
+    const driftTimer = setInterval(() => {
+      if (latestSyncRef.current) {
+        applySyncPayload(latestSyncRef.current, false);
+      }
+    }, 2500);
+
+    return () => {
+      mounted = false;
+      clearInterval(driftTimer);
+      cleanupRoomSocket?.();
+    };
+  }, [room?.id, room?.conversationId, applySyncPayload, loadStream, router]);
+
+  const emitHostControl = (event: string, data: Record<string, unknown>) => {
+    socketRef.current?.emit(event, {
+      roomId: id,
+      eventId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ...data,
+    });
+  };
+
+  const handleToggleLandscape = async () => {
+    if (isLandscape) {
+      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
+        () => undefined,
+      );
+      setIsLandscape(false);
+    } else {
+      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(
+        () => undefined,
+      );
+      setIsLandscape(true);
+    }
+  };
+
+  const handleSendChat = async () => {
+    if (!chatInput.trim() || !room?.conversationId) return;
+    try {
+      const res = await mobileApiClient.messages.send(room.conversationId, {
+        type: 'TEXT',
+        content: chatInput.trim(),
+      });
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message],
+      );
+      setChatInput('');
+    } catch (err) {
+      setStatusMsg(err instanceof FlickFusionApiError ? err.message : 'Send failed');
+    }
+  };
+
+  if (loading || !room) {
+    return (
+      <SafeAreaView className="flex-1 items-center justify-center bg-[#0B0D17]">
+        <ActivityIndicator color="#8B5CF6" />
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        className="flex-1"
+      >
+        <View className="flex-row items-center justify-between gap-2 px-4 py-2.5">
+          <Pressable
+            onPress={() =>
+              void mobileApiClient.rooms
+                .leave(room.id)
+                .catch(() => undefined)
+                .finally(() => router.back())
+            }
+            className="rounded-full bg-[#1C2033] px-3 py-1.5"
+          >
+            <Text className="text-xs font-semibold text-[#F8FAFC]">← Leave</Text>
+          </Pressable>
+          <Text className="flex-1 px-1 text-center text-xs font-bold text-[#F8FAFC]" numberOfLines={1}>
+            {room.name} ({room.inviteCode})
+          </Text>
+          {isHost && (
+            <Pressable
+              onPress={() =>
+                void mobileApiClient.rooms
+                  .close(room.id)
+                  .catch(() => undefined)
+                  .finally(() => router.replace('/(tabs)/rooms'))
+              }
+              className="rounded-full bg-[#EF4444]/20 px-3 py-1.5"
+            >
+              <Text className="text-xs font-semibold text-[#FCA5A5]">End</Text>
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => socketRef.current?.emit(SOCKET_EVENTS.VIDEO_SYNC, { roomId: room.id })}
+            className="rounded-full bg-[#8B5CF6] px-3 py-1.5"
+          >
+            <Text className="text-xs font-semibold text-white">Sync</Text>
+          </Pressable>
+        </View>
+
+        {/* Top Video Player */}
+        <View className="relative bg-black">
+          {playableUrl ? (
+            <RoomSyncedPlayer
+              key={playableUrl}
+              playableUrl={playableUrl}
+              isHost={isHost}
+              videoViewRef={videoViewRef}
+              activeCueText={activeCueText}
+              onPlayerReady={handlePlayerReady}
+              onSyncTrigger={handleSyncTrigger}
+              onStreamError={setStatusMsg}
+            />
+          ) : (
+            <View
+              style={{ width: '100%', aspectRatio: 16 / 9 }}
+              className="items-center justify-center bg-[#131625] p-5"
+            >
+              <Text className="text-center text-xs text-[#94A3B8]">
+                {statusMsg || 'Waiting for host to select a video...'}
+              </Text>
+            </View>
+          )}
+          {statusMsg && playableUrl && (
+            <View className="bg-[#EF4444]/20 px-4 py-2">
+              <Text className="text-xs text-[#FCA5A5]">{statusMsg}</Text>
+            </View>
+          )}
+          {lastBurst && (
+            <View className="absolute bottom-3 right-3 rounded-full bg-black/80 px-3 py-1">
+              <Text className="text-xs text-white">{lastBurst}</Text>
+            </View>
+          )}
+        </View>
+
+        {/* Host Controls + Quick Reactions */}
+        <View className="gap-2 border-b border-white/10 bg-[#131625] px-4 py-2.5">
+          <View className="flex-row flex-wrap items-center gap-2">
+            {isHost ? (
+              <>
+                <Pressable
+                  onPress={() =>
+                    emitHostControl(SOCKET_EVENTS.VIDEO_PLAY, {
+                      positionSec: playerRef.current?.currentTime || 0,
+                    })
+                  }
+                  className="rounded-lg bg-[#8B5CF6] px-3 py-1.5"
+                >
+                  <Text className="text-xs font-semibold text-white">Play All</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    emitHostControl(SOCKET_EVENTS.VIDEO_PAUSE, {
+                      positionSec: playerRef.current?.currentTime || 0,
+                    })
+                  }
+                  className="rounded-lg bg-[#1C2033] px-3 py-1.5"
+                >
+                  <Text className="text-xs text-white">Pause All</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, {
+                      positionSec: Math.max(0, (playerRef.current?.currentTime || 0) - 10),
+                    })
+                  }
+                  className="rounded-lg bg-[#1C2033] px-2.5 py-1.5"
+                >
+                  <Text className="text-xs text-white">-10s</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, {
+                      positionSec: (playerRef.current?.currentTime || 0) + 10,
+                    })
+                  }
+                  className="rounded-lg bg-[#1C2033] px-2.5 py-1.5"
+                >
+                  <Text className="text-xs text-white">+10s</Text>
+                </Pressable>
+              </>
+            ) : (
+              <Text className="text-xs font-semibold text-[#A855F7]">Synced to Host</Text>
+            )}
+            {stream?.remoteRelayUrl && (
+              <Pressable
+                onPress={() => setUseRelayStream((v) => !v)}
+                className={`rounded-lg px-2.5 py-1.5 ${
+                  useRelayStream ? 'bg-[#8B5CF6]' : 'bg-[#1C2033]'
+                }`}
+              >
+                <Text className="text-xs font-semibold text-white">
+                  {useRelayStream ? 'Relay Stream' : 'LAN Auto'}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => void handleToggleLandscape()}
+              className="ml-auto rounded-lg bg-[#1C2033] px-2.5 py-1.5"
+            >
+              <Text className="text-xs text-[#94A3B8]">
+                {isLandscape ? 'Portrait' : 'Landscape'}
+              </Text>
+            </Pressable>
+          </View>
+
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2">
+              {MOBILE_REACTIONS.map((emoji) => (
+                <Pressable
+                  key={emoji}
+                  onPress={() =>
+                    socketRef.current?.emit(SOCKET_EVENTS.ROOM_REACTION, { roomId: room.id, emoji })
+                  }
+                  className="rounded-lg bg-[#1C2033] px-2.5 py-1"
+                >
+                  <Text className="text-sm">{emoji}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <View className="flex-row items-center gap-1.5">
+              {!voiceActive ? (
+                <Pressable
+                  onPress={() => void joinRoomVoice()}
+                  className="rounded-lg bg-[#8B5CF6] px-2.5 py-1.5"
+                >
+                  <Text className="text-[11px] font-semibold text-white">
+                    Join Voice ({voiceParticipants.length})
+                  </Text>
+                </Pressable>
+              ) : (
+                <>
+                  <Pressable
+                    onPress={toggleMute}
+                    className={`rounded-lg px-2.5 py-1.5 ${
+                      isMuted ? 'bg-[#EF4444]/30' : 'bg-[#22C55E]/25'
+                    }`}
+                  >
+                    <Text className="text-[11px] font-semibold text-white">
+                      {isMuted ? 'Unmute' : 'Mic On'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={leaveRoomVoice}
+                    className="rounded-lg bg-[#EF4444]/25 px-2.5 py-1.5"
+                  >
+                    <Text className="text-[11px] font-semibold text-[#FCA5A5]">Leave</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          </View>
+          {(voiceError || voiceParticipants.length > 0) && (
+            <Text className="text-[10px] text-[#94A3B8]">
+              {voiceError
+                ? voiceError
+                : `${voiceParticipants.length} in voice · ${nativeAudioSupported ? 'WebRTC Active' : 'Dev Build Audio Ready'}`}
+            </Text>
+          )}
+        </View>
+
+        {/* Tabs */}
+        <View className="flex-row gap-2 px-4 pt-3">
+          <Pressable
+            onPress={() => setTab('chat')}
+            className={`flex-1 items-center rounded-xl py-2 ${
+              tab === 'chat' ? 'bg-[#8B5CF6]' : 'bg-[#1C2033]'
+            }`}
+          >
+            <Text className="text-xs font-semibold text-white">Room Chat</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setTab('participants')}
+            className={`flex-1 items-center rounded-xl py-2 ${
+              tab === 'participants' ? 'bg-[#8B5CF6]' : 'bg-[#1C2033]'
+            }`}
+          >
+            <Text className="text-xs font-semibold text-white">
+              Viewers ({room.participants.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setTab('ai')}
+            className={`flex-1 items-center rounded-xl py-2 ${
+              tab === 'ai' ? 'bg-[#EC4899]' : 'bg-[#1C2033]'
+            }`}
+          >
+            <Text className="text-xs font-semibold text-white">AI Tools</Text>
+          </Pressable>
+        </View>
+
+        {tab === 'ai' ? (
+          <ScrollView contentContainerClassName="px-4 py-3">
+            {room.media ? (
+              <MobileAiDrawer
+                mediaId={room.media.id}
+                mediaTitle={room.media.title}
+                isOwner={room.media.ownerId === user?.id}
+                subtitles={availableSubtitles}
+                activeSubtitleId={activeSubId}
+                onSelectSubtitle={setActiveSubId}
+                currentPositionSec={currentSec || latestSyncRef.current?.positionSec || 0}
+                onSeekToSec={(sec) => {
+                  if (isHost && playerRef.current) {
+                    playerRef.current.currentTime = sec;
+                    emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, { positionSec: sec });
+                  } else {
+                    setStatusMsg(`Scene is at ${Math.floor(sec)}s (host controls room seek).`);
+                  }
+                }}
+                onSubtitlesUpdated={() => loadStream()}
+              />
+            ) : (
+              <Text className="text-xs text-[#94A3B8]">
+                Select a video for this watch party to use FlickFusion AI tools.
+              </Text>
+            )}
+          </ScrollView>
+        ) : tab === 'chat' ? (
+          <View className="flex-1 px-4 pt-2">
+            <ScrollView className="flex-1" contentContainerClassName="gap-2 py-2">
+              {messages.map((m) => (
+                <View key={m.id} className="rounded-xl bg-[#131625] p-2.5">
+                  <Text className="text-[11px] font-semibold text-[#A855F7]">
+                    {m.sender.displayName}
+                  </Text>
+                  <Text className="mt-0.5 text-xs text-[#F8FAFC]">{m.content}</Text>
+                </View>
+              ))}
+            </ScrollView>
+            <View className="flex-row gap-2 py-3">
+              <TextInput
+                value={chatInput}
+                onChangeText={setChatInput}
+                placeholder="Chat with watch party..."
+                placeholderTextColor="#64748B"
+                className="flex-1 rounded-xl border border-white/10 bg-[#131625] px-3 py-2 text-xs text-[#F8FAFC]"
+              />
+              <Pressable
+                onPress={() => void handleSendChat()}
+                className="items-center justify-center rounded-xl bg-[#EC4899] px-4"
+              >
+                <Text className="text-xs font-semibold text-white">Send</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <ScrollView contentContainerClassName="gap-2.5 px-4 py-3">
+            {isHost && myLibrary.length > 0 && (
+              <View className="gap-1.5">
+                <Text className="text-xs font-semibold text-[#94A3B8]">Switch Room Video:</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row gap-2">
+                    {myLibrary.map((m) => (
+                      <Pressable
+                        key={m.id}
+                        onPress={() =>
+                          void mobileApiClient.rooms
+                            .updateMedia(room.id, { mediaId: m.id })
+                            .then(() => loadStream())
+                        }
+                        className={`rounded-xl px-3 py-2 ${
+                          room.mediaId === m.id ? 'bg-[#EC4899]' : 'bg-[#1C2033]'
+                        }`}
+                      >
+                        <Text className="text-xs text-white">{m.title}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            )}
+
+            {room.participants.map((p) => (
+              <View
+                key={p.id}
+                className="flex-row items-center justify-between rounded-xl bg-[#131625] p-3"
+              >
+                <View>
+                  <Text className="text-xs font-bold text-[#F8FAFC]">
+                    {p.displayName} {p.role === 'HOST' ? '(Host)' : ''}
+                  </Text>
+                  <Text className="text-[11px] text-[#94A3B8]">{p.presenceStatus}</Text>
+                </View>
+                {isHost && p.userId !== user?.id && (
+                  <View className="flex-row gap-1.5">
+                    <Pressable
+                      onPress={() =>
+                        void mobileApiClient.rooms.muteParticipant(room.id, p.userId, {
+                          isMuted: !p.isMuted,
+                        })
+                      }
+                      className="rounded-lg bg-[#1C2033] px-2.5 py-1"
+                    >
+                      <Text className="text-[11px] text-[#94A3B8]">
+                        {p.isMuted ? 'Unmute' : 'Mute'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        void mobileApiClient.rooms.removeParticipant(room.id, p.userId)
+                      }
+                      className="rounded-lg bg-[#EF4444]/20 px-2.5 py-1"
+                    >
+                      <Text className="text-[11px] text-[#FCA5A5]">Kick</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ))}
+
+            {isHost && (
+              <Pressable
+                onPress={() =>
+                  void mobileApiClient.rooms
+                    .close(room.id)
+                    .then(() => router.replace('/(tabs)/rooms'))
+                }
+                className="mt-2 items-center rounded-xl bg-[#EF4444]/20 py-3"
+              >
+                <Text className="text-xs font-semibold text-[#FCA5A5]">Close Watch Party</Text>
+              </Pressable>
+            )}
+          </ScrollView>
+        )}
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}

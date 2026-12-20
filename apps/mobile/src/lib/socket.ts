@@ -1,0 +1,77 @@
+import { io, type Socket } from 'socket.io-client';
+import { SOCKET_EVENTS } from '@flickfusion/shared-types';
+import { mobileApiClient } from './api';
+
+let mobileSocket: Socket | null = null;
+let serverClockOffsetMs = 0;
+
+function resolveMobileSocketUrl(): string {
+  return mobileApiClient.getBaseUrl().replace(/\/api\/?$/, '');
+}
+
+export function getMobileClockOffsetMs(): number {
+  return serverClockOffsetMs;
+}
+
+export async function syncMobileClock(socket: Socket): Promise<number> {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    socket.emit(
+      SOCKET_EVENTS.TIME_PING,
+      {},
+      (ack?: { ok?: boolean; data?: { serverTimeMs?: number } }) => {
+        const t1 = Date.now();
+        if (ack?.ok && typeof ack.data?.serverTimeMs === 'number') {
+          const rtt = Math.max(0, t1 - t0);
+          serverClockOffsetMs = ack.data.serverTimeMs - (t0 + rtt / 2);
+        }
+        resolve(serverClockOffsetMs);
+      },
+    );
+  });
+}
+
+export async function connectMobileSocket(): Promise<Socket | null> {
+  let token = await mobileApiClient.getAccessToken();
+  if (!token) {
+    token = await mobileApiClient.refreshAccessToken();
+  }
+  if (!token) return null;
+
+  if (mobileSocket) {
+    mobileSocket.auth = { token };
+    if (!mobileSocket.connected) {
+      mobileSocket.connect();
+    }
+    return mobileSocket;
+  }
+
+  const socket = io(resolveMobileSocketUrl(), {
+    auth: { token },
+    transports: ['polling', 'websocket'],
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+  });
+
+  socket.on('connect', () => {
+    void syncMobileClock(socket);
+  });
+
+  socket.on('connect_error', async () => {
+    const refreshed = await mobileApiClient.refreshAccessToken();
+    if (refreshed) {
+      socket.auth = { token: refreshed };
+    }
+  });
+
+  mobileSocket = socket;
+  return socket;
+}
+
+export function disconnectMobileSocket(): void {
+  if (mobileSocket) {
+    mobileSocket.disconnect();
+    mobileSocket = null;
+  }
+}

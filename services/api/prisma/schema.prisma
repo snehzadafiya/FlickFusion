@@ -1,0 +1,867 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum PresenceStatus {
+  ONLINE
+  AWAY
+  DO_NOT_DISTURB
+  OFFLINE
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  FRIENDS_ONLY
+  PRIVATE
+}
+
+enum DevicePlatform {
+  WEB
+  ANDROID
+  IOS
+  WINDOWS_HOST
+  OTHER
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum MediaType {
+  MOVIE
+  EPISODE
+  CLIP
+  OTHER
+}
+
+enum MediaSourceType {
+  UPLOADED
+  LOCAL_HOST
+  RELAY_STREAM
+  SAMPLE_DEMO
+}
+
+enum TranscodeStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+  WATCH_ROOM
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  EMOJI
+  SYSTEM
+}
+
+enum RoomVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+enum RoomStatus {
+  SCHEDULED
+  ACTIVE
+  ENDED
+}
+
+enum RoomParticipantRole {
+  HOST
+  MODERATOR
+  PARTICIPANT
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum SubtitleFormat {
+  SRT
+  VTT
+}
+
+enum SubtitleSource {
+  UPLOADED
+  AI_GENERATED
+  AI_TRANSLATED
+}
+
+enum NotificationType {
+  MESSAGE
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
+  ROOM_INVITATION
+  ROOM_REMINDER
+  MISSED_CALL
+  MEDIA_READY
+  SUBTITLE_READY
+  SYSTEM
+}
+
+enum CallType {
+  DIRECT_VOICE
+  GROUP_VOICE
+  ROOM_VOICE
+}
+
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  MISSED
+  DECLINED
+}
+
+enum ReportTargetType {
+  USER
+  MESSAGE
+  WATCH_ROOM
+  MEDIA
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+  APPEALED
+}
+
+enum AIJobType {
+  TRANSCRIBE_SUBTITLES
+  TRANSLATE_SUBTITLES
+  GENERATE_EMBEDDINGS
+  RECOMMENDATIONS_REFRESH
+  CHAT_MODERATION
+}
+
+enum AIJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// ============================================================================
+// 1. IDENTITY, PROFILES, SESSIONS & DEVICES
+// ============================================================================
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique
+  username      String    @unique
+  passwordHash  String?
+  googleId      String?   @unique
+  role          UserRole  @default(USER)
+  emailVerified Boolean   @default(false)
+  isActive      Boolean   @default(true)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  profile            UserProfile?
+  preferences        UserPreference?
+  sessions           Session[]
+  devices            Device[]
+  authTokens         AuthToken[]
+  mediaHosts         MediaHost[]
+  mediaItems         Media[]
+  collections        Collection[]
+  playlists          Playlist[]
+  watchHistory       WatchHistory[]
+  favourites         Favourite[]
+  ratings            Rating[]
+  friendshipsA       Friendship[]         @relation("FriendshipUserA")
+  friendshipsB       Friendship[]         @relation("FriendshipUserB")
+  sentFriendRequests FriendRequest[]      @relation("FriendRequestSender")
+  recvFriendRequests FriendRequest[]      @relation("FriendRequestReceiver")
+  conversations      ConversationMember[]
+  messages           Message[]
+  messageReactions   MessageReaction[]
+  messageReceipts    MessageReceipt[]
+  hostedRooms        WatchRoom[]          @relation("WatchRoomHost")
+  roomMemberships    RoomParticipant[]
+  sentRoomInvites    RoomInvitation[]     @relation("RoomInviteSender")
+  recvRoomInvites    RoomInvitation[]     @relation("RoomInviteReceiver")
+  notifications      Notification[]
+  initiatedCalls     CallSession[]        @relation("CallInitiator")
+  reportsFiled       Report[]             @relation("ReportReporter")
+  reportsAgainst     Report[]             @relation("ReportTargetUser")
+  blockedUsers       BlockedUser[]        @relation("BlockerUser")
+  blockedByUsers     BlockedUser[]        @relation("BlockedTargetUser")
+  aiJobs             AIJob[]
+  hostConnections    MediaHostConnection[]
+
+  @@index([email])
+  @@index([username])
+  @@index([createdAt])
+}
+
+model UserProfile {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @unique @db.Uuid
+  displayName    String
+  bio            String?        @db.VarChar(300)
+  avatarUrl      String?
+  presenceStatus PresenceStatus @default(OFFLINE)
+  lastSeenAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserPreference {
+  id                    String            @id @default(uuid()) @db.Uuid
+  userId                String            @unique @db.Uuid
+  profileVisibility     ProfileVisibility @default(PUBLIC)
+  showWatchHistory      Boolean           @default(true)
+  showOnlineStatus      Boolean           @default(true)
+  allowFriendRequests   Boolean           @default(true)
+  emailNotifications    Boolean           @default(true)
+  pushNotifications     Boolean           @default(true)
+  preferredSubtitleLang String            @default("en")
+  autoplayNext          Boolean           @default(true)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Device {
+  id          String         @id @default(uuid()) @db.Uuid
+  userId      String         @db.Uuid
+  deviceName  String
+  platform    DevicePlatform @default(WEB)
+  deviceToken String?
+  pushToken   String?
+  lastIp      String?
+  userAgent   String?
+  isTrusted   Boolean        @default(false)
+  lastSeenAt  DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions Session[]
+
+  @@index([userId])
+  @@index([userId, platform])
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  deviceId         String    @db.Uuid
+  refreshTokenHash String    @unique
+  tokenFamily      String
+  ipAddress        String?
+  userAgent        String?
+  lastActiveAt     DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revokeReason     String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([tokenFamily])
+  @@index([expiresAt])
+}
+
+model AuthToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([expiresAt])
+}
+
+// ============================================================================
+// 2. PERSONAL MEDIA LIBRARY & CROSS-DEVICE STREAMING
+// ============================================================================
+
+model MediaHost {
+  id             String    @id @default(uuid()) @db.Uuid
+  ownerId        String    @db.Uuid
+  hostName       String
+  hostSecretHash String?
+  pairingCode    String?
+  pairingExpires DateTime?
+  localIp        String?
+  port           Int?
+  isOnline       Boolean   @default(false)
+  lastHeartbeat  DateTime?
+  sharedFolders  String[]  @default([])
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  owner       User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sources     MediaSource[]
+  connections MediaHostConnection[]
+
+  @@index([ownerId])
+}
+
+model MediaHostConnection {
+  id         String         @id @default(uuid()) @db.Uuid
+  hostId     String         @db.Uuid
+  userId     String         @db.Uuid
+  deviceName String
+  platform   DevicePlatform @default(ANDROID)
+  clientIp   String?
+  pairedAt   DateTime       @default(now())
+  lastSeenAt DateTime       @default(now())
+  revokedAt  DateTime?
+
+  host MediaHost @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([hostId, revokedAt])
+  @@index([userId])
+}
+
+model Media {
+  id            String    @id @default(uuid()) @db.Uuid
+  ownerId       String    @db.Uuid
+  title         String
+  description   String?
+  mediaType     MediaType @default(MOVIE)
+  thumbnailUrl  String?
+  backdropUrl   String?
+  durationSec   Int       @default(0)
+  releaseYear   Int?
+  isPrivate     Boolean   @default(true)
+  isSampleDemo  Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  owner           User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sources         MediaSource[]
+  metadata        MediaMetadata?
+  subtitles       Subtitle[]
+  collectionItems CollectionItem[]
+  playlistItems   PlaylistItem[]
+  watchHistory    WatchHistory[]
+  favourites      Favourite[]
+  ratings         Rating[]
+  watchRooms       WatchRoom[]
+  aiJobs           AIJob[]
+  transcriptChunks TranscriptChunk[]
+
+  @@index([ownerId, createdAt])
+  @@index([title])
+}
+
+model MediaSource {
+  id              String          @id @default(uuid()) @db.Uuid
+  mediaId         String          @db.Uuid
+  hostId          String?         @db.Uuid
+  sourceType      MediaSourceType
+  filePathOrKey   String
+  hlsManifestPath String?
+  mimeType        String?
+  containerFormat String?
+  videoCodec      String?
+  audioCodec      String?
+  width           Int?
+  height          Int?
+  bitrateKbps     Int?
+  fileSizeBytes   BigInt?
+  transcodeStatus TranscodeStatus @default(PENDING)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  media Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  host  MediaHost? @relation(fields: [hostId], references: [id], onDelete: SetNull)
+
+  @@index([mediaId])
+  @@index([hostId])
+}
+
+model MediaMetadata {
+  id             String   @id @default(uuid()) @db.Uuid
+  mediaId        String   @unique @db.Uuid
+  genres         String[] @default([])
+  castNames      String[] @default([])
+  director       String?
+  language       String?
+  contentRating  String?
+  synopsis       String?
+  tags           String[] @default([])
+  ffprobeRawJson Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+}
+
+model Subtitle {
+  id         String         @id @default(uuid()) @db.Uuid
+  mediaId    String         @db.Uuid
+  language   String
+  label      String
+  format     SubtitleFormat @default(VTT)
+  source     SubtitleSource @default(UPLOADED)
+  fileUrl    String
+  isDefault  Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([mediaId, language])
+}
+
+model Collection {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerId     String   @db.Uuid
+  name        String
+  description String?
+  coverUrl    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items CollectionItem[]
+
+  @@unique([ownerId, name])
+  @@index([ownerId])
+}
+
+model CollectionItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  collectionId String   @db.Uuid
+  mediaId      String   @db.Uuid
+  addedAt      DateTime @default(now())
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  media      Media      @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, mediaId])
+  @@index([mediaId])
+}
+
+model Playlist {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerId     String   @db.Uuid
+  name        String
+  description String?
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  items PlaylistItem[]
+
+  @@index([ownerId])
+}
+
+model PlaylistItem {
+  id         String   @id @default(uuid()) @db.Uuid
+  playlistId String   @db.Uuid
+  mediaId    String   @db.Uuid
+  position   Int
+  addedAt    DateTime @default(now())
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  media    Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, position])
+  @@index([playlistId])
+}
+
+model WatchHistory {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  mediaId     String   @db.Uuid
+  positionSec Int      @default(0)
+  durationSec Int      @default(0)
+  completed   Boolean  @default(false)
+  lastWatched DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaId])
+  @@index([userId, lastWatched])
+}
+
+model Favourite {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  mediaId   String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaId])
+  @@index([userId])
+}
+
+model Rating {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  mediaId   String   @db.Uuid
+  score     Int
+  review    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaId])
+  @@index([mediaId])
+}
+
+// ============================================================================
+// 3. SOCIAL GRAPH, BLOCKING & MODERATION REPORTS
+// ============================================================================
+
+model Friendship {
+  id        String   @id @default(uuid()) @db.Uuid
+  userAId   String   @db.Uuid
+  userBId   String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  userA User @relation("FriendshipUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("FriendshipUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userAId])
+  @@index([userBId])
+}
+
+model FriendRequest {
+  id         String              @id @default(uuid()) @db.Uuid
+  senderId   String              @db.Uuid
+  receiverId String              @db.Uuid
+  status     FriendRequestStatus @default(PENDING)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  sender   User @relation("FriendRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("FriendRequestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+}
+
+model BlockedUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  reason    String?
+  createdAt DateTime @default(now())
+
+  blocker User @relation("BlockerUser", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockedTargetUser", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+}
+
+model Report {
+  id           String           @id @default(uuid()) @db.Uuid
+  reporterId   String           @db.Uuid
+  targetUserId String?          @db.Uuid
+  targetType   ReportTargetType
+  targetId     String
+  reason       String
+  details      String?
+  status       ReportStatus     @default(OPEN)
+  appealNote   String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  reporter   User  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetUser User? @relation("ReportTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reporterId])
+}
+
+// ============================================================================
+// 4. REAL-TIME MESSAGING
+// ============================================================================
+
+model Conversation {
+  id          String           @id @default(uuid()) @db.Uuid
+  type        ConversationType
+  title       String?
+  watchRoomId String?          @unique @db.Uuid
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  watchRoom WatchRoom?           @relation(fields: [watchRoomId], references: [id], onDelete: Cascade)
+  members   ConversationMember[]
+  messages  Message[]
+}
+
+model ConversationMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  userId         String    @db.Uuid
+  isAdmin        Boolean   @default(false)
+  lastReadAt     DateTime?
+  mutedUntil     DateTime?
+  joinedAt       DateTime  @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String      @id @default(uuid()) @db.Uuid
+  conversationId String      @db.Uuid
+  senderId       String      @db.Uuid
+  replyToId      String?     @db.Uuid
+  type           MessageType @default(TEXT)
+  content        String
+  attachmentUrl  String?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User              @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      Message?          @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]         @relation("MessageReply")
+  reactions    MessageReaction[]
+  receipts     MessageReceipt[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+}
+
+model MessageReceipt {
+  id          String    @id @default(uuid()) @db.Uuid
+  messageId   String    @db.Uuid
+  userId      String    @db.Uuid
+  deliveredAt DateTime?
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+}
+
+// ============================================================================
+// 5. WATCH PARTIES & VOICE CALLS
+// ============================================================================
+
+model WatchRoom {
+  id              String         @id @default(uuid()) @db.Uuid
+  hostId          String         @db.Uuid
+  mediaId         String?        @db.Uuid
+  name            String
+  description     String?
+  visibility      RoomVisibility @default(PRIVATE)
+  status          RoomStatus     @default(ACTIVE)
+  inviteCode      String         @unique
+  passwordHash    String?
+  maxParticipants Int            @default(12)
+  scheduledFor    DateTime?
+  endedAt         DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  host          User               @relation("WatchRoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  media         Media?             @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  participants  RoomParticipant[]
+  invitations   RoomInvitation[]
+  playbackState RoomPlaybackState?
+  conversation  Conversation?
+  callSessions  CallSession[]
+
+  @@index([visibility, status])
+  @@index([hostId])
+  @@index([scheduledFor])
+}
+
+model RoomParticipant {
+  id        String              @id @default(uuid()) @db.Uuid
+  roomId    String              @db.Uuid
+  userId    String              @db.Uuid
+  role      RoomParticipantRole @default(PARTICIPANT)
+  isMuted   Boolean             @default(false)
+  joinedAt  DateTime            @default(now())
+  leftAt    DateTime?
+
+  room WatchRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId, leftAt])
+}
+
+model RoomInvitation {
+  id         String           @id @default(uuid()) @db.Uuid
+  roomId     String           @db.Uuid
+  inviterId  String           @db.Uuid
+  inviteeId  String           @db.Uuid
+  status     InvitationStatus @default(PENDING)
+  expiresAt  DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  room    WatchRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter User      @relation("RoomInviteSender", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User      @relation("RoomInviteReceiver", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, inviteeId])
+  @@index([inviteeId, status])
+}
+
+model RoomPlaybackState {
+  id           String   @id @default(uuid()) @db.Uuid
+  roomId       String   @unique @db.Uuid
+  isPlaying    Boolean  @default(false)
+  positionSec  Float    @default(0)
+  playbackRate Float    @default(1)
+  sequence     Int      @default(0)
+  updatedById  String?  @db.Uuid
+  serverTimeMs BigInt
+  updatedAt    DateTime @updatedAt
+
+  room WatchRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+}
+
+model CallSession {
+  id          String     @id @default(uuid()) @db.Uuid
+  initiatorId String     @db.Uuid
+  watchRoomId String?    @db.Uuid
+  callType    CallType
+  status      CallStatus @default(RINGING)
+  startedAt   DateTime   @default(now())
+  endedAt     DateTime?
+
+  initiator User       @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  watchRoom WatchRoom? @relation(fields: [watchRoomId], references: [id], onDelete: SetNull)
+
+  @@index([watchRoomId, status])
+  @@index([initiatorId])
+}
+
+// ============================================================================
+// 6. NOTIFICATIONS & AI BACKGROUND JOBS
+// ============================================================================
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  body      String
+  payload   Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model AIJob {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  mediaId      String?     @db.Uuid
+  jobType      AIJobType
+  status       AIJobStatus @default(QUEUED)
+  progressPct  Int         @default(0)
+  inputPayload Json?
+  resultData   Json?
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media Media? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([mediaId, jobType, status])
+}
+
+model TranscriptChunk {
+  id         String   @id @default(uuid()) @db.Uuid
+  mediaId    String   @db.Uuid
+  subtitleId String?  @db.Uuid
+  chunkIndex Int
+  startSec   Float
+  endSec     Float
+  text       String
+  embedding  Float[]  @default([])
+  createdAt  DateTime @default(now())
+
+  media Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([mediaId, startSec])
+  @@index([subtitleId])
+}

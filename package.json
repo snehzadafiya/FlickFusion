@@ -1,0 +1,38 @@
+{
+  "name": "flickfusion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FlickFusion — AI-Powered Social Video Streaming & Watch Party Platform",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter \"./packages/*\" build",
+    "dev:api": "pnpm --filter @flickfusion/api dev",
+    "dev:worker": "pnpm --filter @flickfusion/media-worker dev",
+    "dev:host": "pnpm --filter @flickfusion/media-host dev",
+    "dev:web": "pnpm --filter @flickfusion/web dev",
+    "dev:mobile": "pnpm --filter @flickfusion/mobile start",
+    "dev:ai": "uv --directory services/ai-service run uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:smoke": "node tests/live-stack-smoke.mjs",
+    "test:phase1": "pnpm build:packages && pnpm --filter @flickfusion/validation test && pnpm --filter @flickfusion/api test && pnpm --filter @flickfusion/web test && pnpm --filter @flickfusion/mobile test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.5.0",
+    "globals": "^17.4.0",
+    "prettier": "^3.8.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

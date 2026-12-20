@@ -1,0 +1,25 @@
+[project]
+name = "flickfusion-ai-service"
+version = "0.1.0"
+description = "FlickFusion Phase 5 AI microservice (Faster-Whisper, Scikit-learn, LLM assistant, semantic search, moderation)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115.0,<1.0.0",
+  "uvicorn>=0.32.0,<1.0.0",
+  "pydantic>=2.9.0,<3.0.0",
+  "pydantic-settings>=2.6.0,<3.0.0",
+  "httpx>=0.28.0,<1.0.0",
+  "numpy>=2.0.0,<3.0.0",
+  "scikit-learn>=1.5.2,<2.0.0",
+  "faster-whisper>=1.1.0,<2.0.0",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0,<9.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

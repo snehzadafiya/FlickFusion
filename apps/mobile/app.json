@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "FlickFusion",
+    "slug": "flickfusion",
+    "version": "0.1.0",
+    "scheme": "flickfusion",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0D17",
+    "splash": {
+      "backgroundColor": "#0B0D17",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.flickfusion.app"
+    },
+    "android": {
+      "package": "com.flickfusion.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0D17"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "ACCESS_NETWORK_STATE"
+      ]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-video",
+      "expo-image-picker",
+      "@config-plugins/react-native-webrtc",
+      "expo-notifications",
+      "./plugins/withCleartextLanTraffic.cjs"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
