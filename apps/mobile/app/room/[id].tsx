@@ -47,9 +47,11 @@ interface RoomSyncedPlayerProps {
   compact?: boolean;
   videoViewRef: React.RefObject<VideoView | null>;
   activeCueText?: string | null;
+  isApplyingRemoteSyncRef: React.RefObject<boolean>;
   onPlayerReady: (player: VideoPlayer | null) => void;
   onStatusChange: (status: 'idle' | 'loading' | 'readyToPlay' | 'error') => void;
   onSyncTrigger: (player: VideoPlayer) => void;
+  onHostPlaybackEvent?: (kind: 'play' | 'pause' | 'seek' | 'rate', value: number) => void;
   onStreamError: (message: string | null) => void;
 }
 
@@ -59,16 +61,27 @@ function RoomSyncedPlayer({
   compact = false,
   videoViewRef,
   activeCueText,
+  isApplyingRemoteSyncRef,
   onPlayerReady,
   onStatusChange,
   onSyncTrigger,
+  onHostPlaybackEvent,
   onStreamError,
 }: RoomSyncedPlayerProps) {
   const [playerStatus, setPlayerStatus] = useState<'idle' | 'loading' | 'readyToPlay' | 'error'>(
     'loading',
   );
+  const isHostPropRef = useRef(isHost);
+  const onHostPlaybackEventRef = useRef(onHostPlaybackEvent);
+
+  useEffect(() => {
+    isHostPropRef.current = isHost;
+    onHostPlaybackEventRef.current = onHostPlaybackEvent;
+  }, [isHost, onHostPlaybackEvent]);
+
   const player = useVideoPlayer(playableUrl, (p) => {
     p.loop = false;
+    p.timeUpdateEventInterval = 0.5;
   });
 
   useEffect(() => {
@@ -76,26 +89,114 @@ function RoomSyncedPlayer({
     setPlayerStatus('loading');
     onStatusChange('loading');
 
-    const sub = player.addListener('statusChange', ({ status, error }) => {
+    let ready = false;
+    let lastReportedTime = typeof player.currentTime === 'number' ? player.currentTime : 0;
+    let lastTickMs = Date.now();
+    let suppressSeekUntilMs = 0;
+    let lastEndPauseAt = 0;
+    let seekDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const getFiniteCurrentTime = () =>
+      typeof player.currentTime === 'number' && Number.isFinite(player.currentTime)
+        ? player.currentTime
+        : 0;
+
+    const statusSub = player.addListener('statusChange', ({ status, error }) => {
       setPlayerStatus(status);
       onStatusChange(status);
       if (status === 'readyToPlay') {
+        ready = true;
+        suppressSeekUntilMs = Date.now() + 600;
+        lastReportedTime = getFiniteCurrentTime();
+        lastTickMs = Date.now();
         onStreamError(null);
         onSyncTrigger(player);
-      } else if (status === 'error') {
-        onStreamError(
-          error?.message ||
-            'Unable to stream this video from host. Verify the laptop host is running on the same Wi-Fi.',
-        );
+        lastReportedTime = getFiniteCurrentTime();
+      } else {
+        ready = false;
+        if (status === 'error') {
+          onStreamError(
+            error?.message ||
+              'Unable to stream this video from host. Verify the laptop host is running on the same Wi-Fi.',
+          );
+        }
+      }
+    });
+
+    // Forward native ExoPlayer Play/Pause controls used by the host to all room viewers.
+    const playingSub = player.addListener('playingChange', ({ isPlaying, oldIsPlaying }) => {
+      if (!isHostPropRef.current || !ready || isApplyingRemoteSyncRef.current) return;
+      if (oldIsPlaying !== undefined && isPlaying === oldIsPlaying) return;
+      if (!isPlaying && Date.now() - lastEndPauseAt < 400) return;
+
+      const pos = getFiniteCurrentTime();
+      lastReportedTime = pos;
+      lastTickMs = Date.now();
+      onHostPlaybackEventRef.current?.(isPlaying ? 'play' : 'pause', pos);
+    });
+
+    const rateSub = player.addListener('playbackRateChange', ({ playbackRate, oldPlaybackRate }) => {
+      if (!isHostPropRef.current || !ready || isApplyingRemoteSyncRef.current) return;
+      if (oldPlaybackRate !== undefined && Math.abs(playbackRate - oldPlaybackRate) < 0.01) return;
+      onHostPlaybackEventRef.current?.('rate', playbackRate);
+    });
+
+    const playToEndSub = player.addListener('playToEnd', () => {
+      if (!isHostPropRef.current || isApplyingRemoteSyncRef.current) return;
+      lastEndPauseAt = Date.now();
+      const endPos =
+        typeof player.duration === 'number' && Number.isFinite(player.duration) && player.duration > 0
+          ? player.duration
+          : getFiniteCurrentTime();
+      lastReportedTime = endPos;
+      lastTickMs = lastEndPauseAt;
+      onHostPlaybackEventRef.current?.('pause', endPos);
+    });
+
+    // Detect host timeline scrubs via delta anomalies while ignoring normal continuous playback.
+    const timeSub = player.addListener('timeUpdate', ({ currentTime }) => {
+      const now = Date.now();
+      const elapsedSec = lastTickMs > 0 ? Math.max(0.05, (now - lastTickMs) / 1000) : 0.5;
+      const rate = player.playbackRate > 0 ? player.playbackRate : 1;
+      const expectedDelta = player.playing ? elapsedSec * rate : 0;
+      const jump = Math.abs(currentTime - lastReportedTime - expectedDelta);
+      lastReportedTime = currentTime;
+      lastTickMs = now;
+
+      if (!isHostPropRef.current || !ready || isApplyingRemoteSyncRef.current || now < suppressSeekUntilMs) {
+        return;
+      }
+
+      const threshold = player.playing ? 1.8 : 0.6;
+      if (jump > threshold) {
+        if (seekDebounceTimer !== null) clearTimeout(seekDebounceTimer);
+        seekDebounceTimer = setTimeout(() => {
+          seekDebounceTimer = null;
+          if (!isApplyingRemoteSyncRef.current) {
+            onHostPlaybackEventRef.current?.('seek', getFiniteCurrentTime());
+          }
+        }, 200);
       }
     });
 
     return () => {
-      sub.remove();
+      if (seekDebounceTimer !== null) clearTimeout(seekDebounceTimer);
+      statusSub.remove();
+      playingSub.remove();
+      rateSub.remove();
+      playToEndSub.remove();
+      timeSub.remove();
       onStatusChange('loading');
       onPlayerReady(null);
     };
-  }, [player, onPlayerReady, onStatusChange, onSyncTrigger, onStreamError]);
+  }, [
+    player,
+    isApplyingRemoteSyncRef,
+    onPlayerReady,
+    onStatusChange,
+    onSyncTrigger,
+    onStreamError,
+  ]);
 
   return (
     <View style={{ position: 'relative', backgroundColor: '#000000' }}>
@@ -173,6 +274,8 @@ export default function MobileWatchRoomScreen() {
   const lastPeriodicSeekAtRef = useRef<number>(0);
   const lastLocalHostControlAtRef = useRef<number>(0);
   const lastAppliedSeqRef = useRef<number>(0);
+  const applyingRemoteSyncRef = useRef<boolean>(false);
+  const applyingRemoteSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [room, setRoom] = useState<WatchRoomDto | null>(null);
   const [compactPlayer, setCompactPlayer] = useState(false);
@@ -296,6 +399,25 @@ export default function MobileWatchRoomScreen() {
     [],
   );
 
+  const markApplyingRemoteSync = useCallback((durationMs = 450) => {
+    applyingRemoteSyncRef.current = true;
+    if (applyingRemoteSyncTimerRef.current !== null) {
+      clearTimeout(applyingRemoteSyncTimerRef.current);
+    }
+    applyingRemoteSyncTimerRef.current = setTimeout(() => {
+      applyingRemoteSyncRef.current = false;
+      applyingRemoteSyncTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (applyingRemoteSyncTimerRef.current !== null) {
+        clearTimeout(applyingRemoteSyncTimerRef.current);
+      }
+    };
+  }, []);
+
   const applySyncToPlayer = useCallback(
     (targetPlayer: VideoPlayer | null, sync: RoomSocketSyncPayload | null, forceSeek = false) => {
       if (sync) {
@@ -334,20 +456,28 @@ export default function MobileWatchRoomScreen() {
         tolerance,
       );
 
-      if (
+      const willSeek =
         drift.action === 'seek' &&
-        (isAuthoritativeChange || nowMs - lastPeriodicSeekAtRef.current >= 4500)
-      ) {
+        (isAuthoritativeChange || nowMs - lastPeriodicSeekAtRef.current >= 4500);
+      const targetRate = activeSync.playbackRate > 0 ? activeSync.playbackRate : 1;
+      const willChangeRate = Math.abs((targetPlayer.playbackRate || 1) - targetRate) > 0.01;
+      const desiredPlaying = activeSync.isPlaying && !atEndOfMedia;
+      const willChangePlaying = desiredPlaying !== Boolean(targetPlayer.playing);
+
+      if (willSeek || willChangeRate || willChangePlaying) {
+        markApplyingRemoteSync(450);
+      }
+
+      if (willSeek) {
         targetPlayer.currentTime = targetPos;
         lastPeriodicSeekAtRef.current = nowMs;
       }
 
-      const targetRate = activeSync.playbackRate > 0 ? activeSync.playbackRate : 1;
-      if (Math.abs((targetPlayer.playbackRate || 1) - targetRate) > 0.01) {
+      if (willChangeRate) {
         targetPlayer.playbackRate = targetRate;
       }
 
-      if (activeSync.isPlaying && !atEndOfMedia) {
+      if (desiredPlaying) {
         if (!targetPlayer.playing) {
           targetPlayer.play();
         }
@@ -357,7 +487,7 @@ export default function MobileWatchRoomScreen() {
 
       lastAppliedSeqRef.current = activeSync.sequence;
     },
-    [],
+    [markApplyingRemoteSync],
   );
 
   const applySyncPayload = useCallback(
@@ -563,14 +693,73 @@ export default function MobileWatchRoomScreen() {
     };
   }, [room?.id, room?.conversationId, isHost, applySyncPayload, loadStream]);
 
-  const emitHostControl = (event: string, data: Record<string, unknown>) => {
-    lastLocalHostControlAtRef.current = Date.now();
-    socketRef.current?.emit(event, {
-      roomId: id,
-      eventId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      ...data,
-    });
-  };
+  const emitHostControl = useCallback(
+    (event: string, data: Record<string, unknown>) => {
+      if (!isHostRef.current) return;
+      lastLocalHostControlAtRef.current = Date.now();
+      socketRef.current?.emit(event, {
+        roomId: id,
+        eventId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ...data,
+      });
+    },
+    [id],
+  );
+
+  const handleHostPlaybackEvent = useCallback(
+    (kind: 'play' | 'pause' | 'seek' | 'rate', value: number) => {
+      switch (kind) {
+        case 'play':
+          emitHostControl(SOCKET_EVENTS.VIDEO_PLAY, { positionSec: value });
+          break;
+        case 'pause':
+          emitHostControl(SOCKET_EVENTS.VIDEO_PAUSE, { positionSec: value });
+          break;
+        case 'seek':
+          emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, { positionSec: value });
+          break;
+        case 'rate':
+          emitHostControl(SOCKET_EVENTS.VIDEO_RATE, { playbackRate: value });
+          break;
+      }
+    },
+    [emitHostControl],
+  );
+
+  const handleQuickHostAction = useCallback(
+    (action: 'play' | 'pause' | 'seekBack' | 'seekForward') => {
+      const p = playerRef.current;
+      const curPos = p && typeof p.currentTime === 'number' && Number.isFinite(p.currentTime) ? p.currentTime : 0;
+      if (action === 'play') {
+        if (p && !p.playing) {
+          markApplyingRemoteSync(450);
+          p.play();
+        }
+        emitHostControl(SOCKET_EVENTS.VIDEO_PLAY, { positionSec: curPos });
+        return;
+      }
+      if (action === 'pause') {
+        if (p && p.playing) {
+          markApplyingRemoteSync(450);
+          p.pause();
+        }
+        emitHostControl(SOCKET_EVENTS.VIDEO_PAUSE, { positionSec: curPos });
+        return;
+      }
+      const delta = action === 'seekBack' ? -10 : 10;
+      const nextRaw = Math.max(0, curPos + delta);
+      const nextPos =
+        p && typeof p.duration === 'number' && Number.isFinite(p.duration) && p.duration > 0
+          ? Math.min(p.duration, nextRaw)
+          : nextRaw;
+      if (p) {
+        markApplyingRemoteSync(450);
+        p.currentTime = nextPos;
+      }
+      emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, { positionSec: nextPos });
+    },
+    [emitHostControl, markApplyingRemoteSync],
+  );
 
   const handleToggleLandscape = async () => {
     if (isLandscape) {
@@ -677,9 +866,11 @@ export default function MobileWatchRoomScreen() {
               compact={compactPlayer}
               videoViewRef={videoViewRef}
               activeCueText={activeCueText}
+              isApplyingRemoteSyncRef={applyingRemoteSyncRef}
               onPlayerReady={handlePlayerReady}
               onStatusChange={handlePlayerStatusChange}
               onSyncTrigger={handleSyncTrigger}
+              onHostPlaybackEvent={handleHostPlaybackEvent}
               onStreamError={setStatusMsg}
             />
           ) : (
@@ -714,41 +905,25 @@ export default function MobileWatchRoomScreen() {
             {isHost ? (
               <>
                 <Pressable
-                  onPress={() =>
-                    emitHostControl(SOCKET_EVENTS.VIDEO_PLAY, {
-                      positionSec: playerRef.current?.currentTime || 0,
-                    })
-                  }
+                  onPress={() => handleQuickHostAction('play')}
                   className="rounded-lg bg-[#8B5CF6] px-3 py-1.5"
                 >
                   <Text className="text-xs font-semibold text-white">Play All</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
-                    emitHostControl(SOCKET_EVENTS.VIDEO_PAUSE, {
-                      positionSec: playerRef.current?.currentTime || 0,
-                    })
-                  }
+                  onPress={() => handleQuickHostAction('pause')}
                   className="rounded-lg bg-[#1C2033] px-3 py-1.5"
                 >
                   <Text className="text-xs text-white">Pause All</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
-                    emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, {
-                      positionSec: Math.max(0, (playerRef.current?.currentTime || 0) - 10),
-                    })
-                  }
+                  onPress={() => handleQuickHostAction('seekBack')}
                   className="rounded-lg bg-[#1C2033] px-2.5 py-1.5"
                 >
                   <Text className="text-xs text-white">-10s</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() =>
-                    emitHostControl(SOCKET_EVENTS.VIDEO_SEEK, {
-                      positionSec: (playerRef.current?.currentTime || 0) + 10,
-                    })
-                  }
+                  onPress={() => handleQuickHostAction('seekForward')}
                   className="rounded-lg bg-[#1C2033] px-2.5 py-1.5"
                 >
                   <Text className="text-xs text-white">+10s</Text>

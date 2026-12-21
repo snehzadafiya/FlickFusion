@@ -71,7 +71,7 @@ export function VideoPlayer({
   const hlsRef = useRef<Hls | null>(null);
   const lastSavedSecRef = useRef<number>(initialPositionSec);
   const applyingRemoteSyncRef = useRef(false);
-  const lastAppliedSeqRef = useRef<number>(0);
+  const lastAppliedSeqRef = useRef<number>(-1);
   const lastPeriodicSeekAtRef = useRef<number>(0);
   const lastLocalHostControlAtRef = useRef<number>(0);
   const seekThrottleTimerRef = useRef<number | null>(null);
@@ -81,6 +81,10 @@ export function VideoPlayer({
   const onHostPlayRef = useRef(onHostPlay);
   const onHostPauseRef = useRef(onHostPause);
   const onHostSeekRef = useRef(onHostSeek);
+  const syncTargetRef = useRef<PlayerSyncTarget | null>(syncTarget);
+  const applyRemoteSyncStateRef = useRef<(target: PlayerSyncTarget, forceSeek?: boolean) => void>(
+    () => undefined,
+  );
 
   useEffect(() => {
     onProgressSaveRef.current = onProgressSave;
@@ -88,7 +92,8 @@ export function VideoPlayer({
     onHostPlayRef.current = onHostPlay;
     onHostPauseRef.current = onHostPause;
     onHostSeekRef.current = onHostSeek;
-  }, [onProgressSave, onTimeUpdate, onHostPlay, onHostPause, onHostSeek]);
+    syncTargetRef.current = syncTarget;
+  }, [onProgressSave, onTimeUpdate, onHostPlay, onHostPause, onHostSeek, syncTarget]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -108,6 +113,7 @@ export function VideoPlayer({
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [pipNotice, setPipNotice] = useState<string | null>(null);
+  const [autoMutedNotice, setAutoMutedNotice] = useState(false);
 
   const saveProgressNow = useCallback(() => {
     const video = videoRef.current;
@@ -127,6 +133,8 @@ export function VideoPlayer({
 
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    lastAppliedSeqRef.current = -1;
+    lastAppliedSeqRef.current = 0;
 
     if (streamType === 'hls' && Hls.isSupported()) {
       const hls = new Hls({ enableWorker: true });
@@ -164,9 +172,18 @@ export function VideoPlayer({
 
     const handleLoadedMetadata = () => {
       setDuration(video.duration || 0);
-      if (initialPositionSec > 2 && initialPositionSec < (video.duration || Infinity)) {
+      if (syncTargetRef.current) {
+        applyRemoteSyncStateRef.current(syncTargetRef.current, true);
+      } else if (initialPositionSec > 2 && initialPositionSec < (video.duration || Infinity)) {
         video.currentTime = initialPositionSec;
         setCurrentTime(initialPositionSec);
+      }
+    };
+
+    const handleCanPlay = () => {
+      setIsBuffering(false);
+      if (syncTargetRef.current) {
+        applyRemoteSyncStateRef.current(syncTargetRef.current, false);
       }
     };
 
@@ -195,6 +212,7 @@ export function VideoPlayer({
     };
 
     video.addEventListener('loadedmetadata', handleLoadedMetadata);
+    video.addEventListener('canplay', handleCanPlay);
     video.addEventListener('timeupdate', handleTimeUpdate);
     video.addEventListener('play', handlePlay);
     video.addEventListener('pause', handlePause);
@@ -207,6 +225,7 @@ export function VideoPlayer({
         window.clearTimeout(seekThrottleTimerRef.current);
       }
       video.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      video.removeEventListener('canplay', handleCanPlay);
       video.removeEventListener('timeupdate', handleTimeUpdate);
       video.removeEventListener('play', handlePlay);
       video.removeEventListener('pause', handlePause);
@@ -254,7 +273,7 @@ export function VideoPlayer({
         return;
       }
 
-      if (!forceSeek && video.readyState < 3) {
+      if (video.readyState < 1) {
         return;
       }
 
@@ -272,9 +291,10 @@ export function VideoPlayer({
         setPlaybackRate(target.playbackRate);
       }
 
+      // Background periodic seeks wait until enough buffered frames exist, while play/pause runs as soon as metadata is loaded.
       if (
         drift.action === 'seek' &&
-        (forceSeek || nowMs - lastPeriodicSeekAtRef.current >= 4500)
+        (forceSeek || (video.readyState >= 3 && nowMs - lastPeriodicSeekAtRef.current >= 4500))
       ) {
         video.currentTime = desiredPos;
         setCurrentTime(desiredPos);
@@ -282,12 +302,20 @@ export function VideoPlayer({
       }
 
       if (target.isPlaying && !atEndOfMedia && video.paused) {
-        void video.play().catch(() => {
-          // Browsers may block autoplay with audio until interaction; mute fallback allows sync
-          video.muted = true;
-          setIsMuted(true);
-          void video.play().catch(() => undefined);
-        });
+        void video
+          .play()
+          .then(() => {
+            if (!video.muted) {
+              setAutoMutedNotice(false);
+            }
+          })
+          .catch(() => {
+            // Browsers may block unmuted autoplay until user gesture; mute fallback keeps playback synced
+            video.muted = true;
+            setIsMuted(true);
+            setAutoMutedNotice(true);
+            void video.play().catch(() => undefined);
+          });
       } else if ((!target.isPlaying || atEndOfMedia) && !video.paused) {
         video.pause();
       }
@@ -298,6 +326,10 @@ export function VideoPlayer({
     },
     [readOnlyTransport],
   );
+
+  useEffect(() => {
+    applyRemoteSyncStateRef.current = applyRemoteSyncState;
+  }, [applyRemoteSyncState]);
 
   useEffect(() => {
     if (!syncTarget) return;
@@ -352,6 +384,9 @@ export function VideoPlayer({
     if (!video) return;
     video.muted = !video.muted;
     setIsMuted(video.muted);
+    if (!video.muted) {
+      setAutoMutedNotice(false);
+    }
   }, []);
 
   const toggleFullscreen = useCallback(async () => {
@@ -499,6 +534,20 @@ export function VideoPlayer({
         </div>
       )}
 
+      {autoMutedNotice && isMuted && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleMute();
+          }}
+          className="absolute left-4 top-4 z-20 flex items-center gap-2 rounded-full bg-black/85 px-3.5 py-1.5 text-xs font-semibold text-white ring-1 ring-[#8B5CF6] transition hover:bg-[#8B5CF6]/80"
+        >
+          <VolumeX className="h-3.5 w-3.5 text-[#F43F5E]" />
+          Audio muted by browser — Click to unmute
+        </button>
+      )}
+
       {/* Control Bar */}
       <div className="bg-gradient-to-t from-black/95 via-black/70 to-transparent px-4 pb-3 pt-8">
         <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -617,6 +666,9 @@ export function VideoPlayer({
                   }
                   setVolume(v);
                   setIsMuted(v === 0);
+                  if (v > 0) {
+                    setAutoMutedNotice(false);
+                  }
                 }}
                 className="w-20 accent-[#EC4899]"
               />
