@@ -18,7 +18,7 @@ RUN pnpm install --frozen-lockfile --filter @flickfusion/api...
 COPY packages packages
 COPY services/api services/api
 
-RUN pnpm build:packages
+RUN pnpm --filter @flickfusion/shared-types --filter @flickfusion/validation --filter @flickfusion/config build
 RUN pnpm --filter @flickfusion/api prisma:generate
 RUN pnpm --filter @flickfusion/api build
 
@@ -31,6 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ffmpeg 
 RUN npm install -g pnpm@12.29.0
 
 COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/.npmrc ./.npmrc
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=builder /app/packages ./packages

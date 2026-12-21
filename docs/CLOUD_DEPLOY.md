@@ -42,9 +42,9 @@ Deploy FlickFusion so anyone can open the **website in Chrome/Safari (desktop or
    ```text
    /app/storage
    ```
-4. Generate 3 strong random secrets locally (run in PowerShell):
+4. Generate 3 strong 64-character random secrets locally (run in PowerShell):
    ```powershell
-   1..3 | ForEach-Object { -join ((48..57 + 97..102) | Get-Random -Count 64 | ForEach-Object {[char]$_}) }
+   node -e "for (let i = 0; i < 3; i++) console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
 5. Set these **Environment Variables** on the API service *(replace the placeholder URLs once Vercel/Railway give you your `.vercel.app` and `.up.railway.app` links)*:
 
