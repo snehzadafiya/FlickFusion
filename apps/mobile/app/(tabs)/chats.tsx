@@ -269,11 +269,15 @@ export default function MobileChatsScreen() {
 
   if (!user) {
     return (
-      <SafeAreaView className="flex-1 bg-[#0B0D17] px-5 py-6">
+      <SafeAreaView
+        edges={['top']}
+        className="flex-1 bg-[#0B0D17] px-5 py-6"
+        style={{ flex: 1, backgroundColor: '#0B0D17', paddingHorizontal: 20, paddingVertical: 24 }}
+      >
         <Text className="text-2xl font-bold text-[#F8FAFC]">Chats</Text>
-        <View className="mt-4 gap-3 rounded-3xl border border-white/10 bg-[#131625] p-5">
+        <View className="mt-4 gap-3 rounded-3xl border border-white/15 bg-[#131625] p-5">
           <Text className="text-base font-semibold text-[#F8FAFC]">Direct & Group Messaging</Text>
-          <Text className="text-xs text-[#94A3B8]">
+          <Text className="text-xs text-[#CBD5E1]">
             Sign in to add friends, send real-time messages, and coordinate watch parties.
           </Text>
           <Pressable
@@ -295,9 +299,9 @@ export default function MobileChatsScreen() {
 
   if (activeConv) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#0B0D17' }}>
+      <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: '#0B0D17' }}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}
         >
           <View
@@ -593,8 +597,15 @@ export default function MobileChatsScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
-      <ScrollView contentContainerClassName="gap-4 px-4 py-5 pb-10">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 px-4 py-5 pb-10"
+      >
         <Text className="text-2xl font-bold text-[#F8FAFC]">Chats & Friends</Text>
 
         {statusMsg && (

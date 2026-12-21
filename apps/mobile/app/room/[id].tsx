@@ -44,6 +44,7 @@ const MOBILE_REACTIONS = ['🔥', '😂', '❤️', '😮', '👏'] as const;
 interface RoomSyncedPlayerProps {
   playableUrl: string;
   isHost: boolean;
+  compact?: boolean;
   videoViewRef: React.RefObject<VideoView | null>;
   activeCueText?: string | null;
   onPlayerReady: (player: VideoPlayer | null) => void;
@@ -54,6 +55,7 @@ interface RoomSyncedPlayerProps {
 function RoomSyncedPlayer({
   playableUrl,
   isHost,
+  compact = false,
   videoViewRef,
   activeCueText,
   onPlayerReady,
@@ -95,7 +97,7 @@ function RoomSyncedPlayer({
       <VideoView
         ref={videoViewRef}
         player={player}
-        style={{ width: '100%', aspectRatio: 16 / 9 }}
+        style={compact ? { width: '100%', height: 112 } : { width: '100%', aspectRatio: 16 / 9 }}
         nativeControls={isHost}
         allowsPictureInPicture
         contentFit="contain"
@@ -163,6 +165,7 @@ export default function MobileWatchRoomScreen() {
   const roomMediaIdRef = useRef<string | null>(null);
 
   const [room, setRoom] = useState<WatchRoomDto | null>(null);
+  const [compactPlayer, setCompactPlayer] = useState(false);
   const [stream, setStream] = useState<StreamAccessDto | null>(null);
   const [useRelayStream, setUseRelayStream] = useState(false);
   const [myLibrary, setMyLibrary] = useState<MediaItemDto[]>([]);
@@ -543,17 +546,26 @@ export default function MobileWatchRoomScreen() {
 
   if (loading || !room) {
     return (
-      <SafeAreaView className="flex-1 items-center justify-center bg-[#0B0D17]">
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        className="flex-1 items-center justify-center bg-[#0B0D17]"
+        style={{ flex: 1, backgroundColor: '#0B0D17', alignItems: 'center', justifyContent: 'center' }}
+      >
         <ActivityIndicator color="#8B5CF6" />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
+        style={{ flex: 1 }}
       >
         <View className="flex-row items-center justify-between gap-2 px-4 py-2.5">
           <Pressable
@@ -598,6 +610,7 @@ export default function MobileWatchRoomScreen() {
               key={playableUrl}
               playableUrl={playableUrl}
               isHost={isHost}
+              compact={compactPlayer}
               videoViewRef={videoViewRef}
               activeCueText={activeCueText}
               onPlayerReady={handlePlayerReady}
@@ -606,7 +619,11 @@ export default function MobileWatchRoomScreen() {
             />
           ) : (
             <View
-              style={{ width: '100%', aspectRatio: 16 / 9 }}
+              style={
+                compactPlayer
+                  ? { width: '100%', height: 112 }
+                  : { width: '100%', aspectRatio: 16 / 9 }
+              }
               className="items-center justify-center bg-[#131625] p-5"
             >
               <Text className="text-center text-xs text-[#94A3B8]">
@@ -687,25 +704,39 @@ export default function MobileWatchRoomScreen() {
                 </Text>
               </Pressable>
             )}
-            <Pressable
-              onPress={() => void handleToggleLandscape()}
-              className="ml-auto rounded-lg bg-[#1C2033] px-2.5 py-1.5"
-            >
-              <Text className="text-xs text-[#94A3B8]">
-                {isLandscape ? 'Portrait' : 'Landscape'}
-              </Text>
-            </Pressable>
+            <View className="ml-auto flex-row items-center gap-1.5">
+              <Pressable
+                onPress={() => setCompactPlayer((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1.5 ${
+                  compactPlayer
+                    ? 'border-[#8B5CF6] bg-[#8B5CF6]/20'
+                    : 'border-white/10 bg-[#1C2033]'
+                }`}
+              >
+                <Text className="text-xs font-medium text-[#E2E8F0]">
+                  {compactPlayer ? 'Expand Video' : 'Compact'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleToggleLandscape()}
+                className="rounded-lg border border-white/10 bg-[#1C2033] px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-medium text-[#E2E8F0]">
+                  {isLandscape ? 'Portrait' : 'Landscape'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
-          <View className="flex-row items-center justify-between gap-2">
-            <View className="flex-row items-center gap-2">
+          <View className="flex-row flex-wrap items-center justify-between gap-2">
+            <View className="flex-row flex-wrap items-center gap-1.5">
               {MOBILE_REACTIONS.map((emoji) => (
                 <Pressable
                   key={emoji}
                   onPress={() =>
                     socketRef.current?.emit(SOCKET_EVENTS.ROOM_REACTION, { roomId: room.id, emoji })
                   }
-                  className="rounded-lg bg-[#1C2033] px-2.5 py-1"
+                  className="rounded-lg border border-white/10 bg-[#1C2033] px-2.5 py-1"
                 >
                   <Text className="text-sm">{emoji}</Text>
                 </Pressable>
@@ -716,7 +747,7 @@ export default function MobileWatchRoomScreen() {
               {!voiceActive ? (
                 <Pressable
                   onPress={() => void joinRoomVoice()}
-                  className="rounded-lg bg-[#8B5CF6] px-2.5 py-1.5"
+                  className="rounded-lg bg-[#8B5CF6] px-3 py-1.5"
                 >
                   <Text className="text-[11px] font-semibold text-white">
                     Join Voice ({voiceParticipants.length})
@@ -745,7 +776,7 @@ export default function MobileWatchRoomScreen() {
             </View>
           </View>
           {(voiceError || voiceParticipants.length > 0) && (
-            <Text className="text-[10px] text-[#94A3B8]">
+            <Text className="text-[11px] text-[#CBD5E1]">
               {voiceError
                 ? voiceError
                 : `${voiceParticipants.length} in voice · ${nativeAudioSupported ? 'WebRTC Active' : 'Dev Build Audio Ready'}`}
@@ -784,7 +815,7 @@ export default function MobileWatchRoomScreen() {
         </View>
 
         {tab === 'ai' ? (
-          <ScrollView contentContainerClassName="px-4 py-3">
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="px-4 py-3 pb-6">
             {room.media ? (
               <MobileAiDrawer
                 mediaId={room.media.id}
@@ -794,6 +825,7 @@ export default function MobileWatchRoomScreen() {
                 activeSubtitleId={activeSubId}
                 onSelectSubtitle={setActiveSubId}
                 currentPositionSec={currentSec || latestSyncRef.current?.positionSec || 0}
+                defaultExpanded
                 onSeekToSec={(sec) => {
                   if (isHost && playerRef.current) {
                     playerRef.current.currentTime = sec;
@@ -805,30 +837,36 @@ export default function MobileWatchRoomScreen() {
                 onSubtitlesUpdated={() => loadStream()}
               />
             ) : (
-              <Text className="text-xs text-[#94A3B8]">
+              <Text className="text-xs text-[#CBD5E1]">
                 Select a video for this watch party to use FlickFusion AI tools.
               </Text>
             )}
           </ScrollView>
         ) : tab === 'chat' ? (
           <View className="flex-1 px-4 pt-2">
-            <ScrollView className="flex-1" contentContainerClassName="gap-2 py-2">
+            <ScrollView
+              className="flex-1"
+              keyboardShouldPersistTaps="handled"
+              contentContainerClassName="gap-2 py-2"
+            >
               {messages.map((m) => (
-                <View key={m.id} className="rounded-xl bg-[#131625] p-2.5">
-                  <Text className="text-[11px] font-semibold text-[#A855F7]">
+                <View key={m.id} className="rounded-xl border border-white/10 bg-[#131625] p-2.5">
+                  <Text className="text-[11px] font-semibold text-[#D8B4FE]">
                     {m.sender.displayName}
                   </Text>
                   <Text className="mt-0.5 text-xs text-[#F8FAFC]">{m.content}</Text>
                 </View>
               ))}
             </ScrollView>
-            <View className="flex-row gap-2 py-3">
+            <View className="flex-row gap-2 pb-3 pt-2">
               <TextInput
                 value={chatInput}
                 onChangeText={setChatInput}
+                onSubmitEditing={() => void handleSendChat()}
+                returnKeyType="send"
                 placeholder="Chat with watch party..."
-                placeholderTextColor="#64748B"
-                className="flex-1 rounded-xl border border-white/10 bg-[#131625] px-3 py-2 text-xs text-[#F8FAFC]"
+                placeholderTextColor="#94A3B8"
+                className="flex-1 rounded-xl border border-white/15 bg-[#131625] px-3 py-2.5 text-xs text-[#F8FAFC]"
               />
               <Pressable
                 onPress={() => void handleSendChat()}

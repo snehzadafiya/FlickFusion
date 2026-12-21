@@ -49,7 +49,16 @@ export default function MobileForgotPasswordScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 justify-center bg-[#0B0D17] px-6">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 justify-center bg-[#0B0D17] px-6"
+      style={{
+        flex: 1,
+        backgroundColor: '#0B0D17',
+        justifyContent: 'center',
+        paddingHorizontal: 24,
+      }}
+    >
       <View className="rounded-3xl border border-white/10 bg-[#131625] p-6">
         <Text className="text-xl font-bold text-[#F8FAFC]">Reset Password</Text>
         {feedback && <Text className="mt-2 text-xs text-[#A855F7]">{feedback}</Text>}

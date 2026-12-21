@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -123,13 +125,17 @@ export default function MobileRoomsScreen() {
 
   if (!user) {
     return (
-      <SafeAreaView className="flex-1 bg-[#0B0D17] px-5 py-6">
+      <SafeAreaView
+        edges={['top']}
+        className="flex-1 bg-[#0B0D17] px-5 py-6"
+        style={{ flex: 1, backgroundColor: '#0B0D17', paddingHorizontal: 20, paddingVertical: 24 }}
+      >
         <Text className="text-2xl font-bold text-[#F8FAFC]">Watch Parties</Text>
-        <View className="mt-4 gap-3 rounded-3xl border border-white/10 bg-[#131625] p-5">
+        <View className="mt-4 gap-3 rounded-3xl border border-white/15 bg-[#131625] p-5">
           <Text className="text-base font-semibold text-[#F8FAFC]">
             Synchronized Cinema Rooms
           </Text>
-          <Text className="text-xs text-[#94A3B8]">
+          <Text className="text-xs text-[#CBD5E1]">
             Sign in to host private rooms, join with invite codes, and stay synchronized with
             friends.
           </Text>
@@ -191,8 +197,20 @@ export default function MobileRoomsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
-      <ScrollView contentContainerClassName="gap-4 px-4 py-5 pb-10">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        className="flex-1"
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 px-4 py-5 pb-10"
+        >
         <View className="flex-row items-center justify-between">
           <Text className="text-2xl font-bold text-[#F8FAFC]">Watch Parties</Text>
           <Pressable
@@ -212,14 +230,14 @@ export default function MobileRoomsScreen() {
         )}
 
         {showCreate && (
-          <View className="gap-3 rounded-3xl border border-white/10 bg-[#131625] p-4">
+          <View className="gap-3 rounded-3xl border border-white/15 bg-[#131625] p-4">
             <Text className="text-sm font-bold text-[#F8FAFC]">New Watch Party</Text>
             <TextInput
               value={roomName}
               onChangeText={setRoomName}
               placeholder="Room name (e.g. Friday Night Movie)"
-              placeholderTextColor="#64748B"
-              className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
             />
             <View className="flex-row gap-2">
               {(['PRIVATE', 'PUBLIC'] as const).map((v) => (
@@ -281,9 +299,9 @@ export default function MobileRoomsScreen() {
               value={roomPassword}
               onChangeText={setRoomPassword}
               placeholder="Optional password"
-              placeholderTextColor="#64748B"
+              placeholderTextColor="#94A3B8"
               secureTextEntry
-              className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+              className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
             />
             <Pressable
               onPress={() => void handleCreate()}
@@ -295,22 +313,22 @@ export default function MobileRoomsScreen() {
         )}
 
         {/* Join by Invite Code */}
-        <View className="gap-2.5 rounded-3xl border border-white/10 bg-[#131625] p-4">
+        <View className="gap-2.5 rounded-3xl border border-white/15 bg-[#131625] p-4">
           <Text className="text-sm font-bold text-[#F8FAFC]">Join With Room Code</Text>
           <TextInput
             value={joinCode}
             onChangeText={setJoinCode}
             placeholder="Invite code (e.g. FFP-A1B2C3)"
-            placeholderTextColor="#64748B"
-            className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+            placeholderTextColor="#94A3B8"
+            className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
           />
           <TextInput
             value={joinPassword}
             onChangeText={setJoinPassword}
             placeholder="Password (only if protected)"
-            placeholderTextColor="#64748B"
+            placeholderTextColor="#94A3B8"
             secureTextEntry
-            className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+            className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
           />
           <Pressable
             onPress={() => void handleJoinCode()}
@@ -396,13 +414,13 @@ export default function MobileRoomsScreen() {
                   onPress={() => router.push({ pathname: '/room/[id]', params: { id: room.id } })}
                 >
                   <View className="flex-row items-center justify-between">
-                    <Text className="text-xs font-semibold text-[#A855F7]">{room.visibility}</Text>
-                    <Text className="text-xs text-[#94A3B8]">
+                    <Text className="text-xs font-semibold text-[#D8B4FE]">{room.visibility}</Text>
+                    <Text className="text-xs text-[#CBD5E1]">
                       {room.participants.length}/{room.maxParticipants} viewers
                     </Text>
                   </View>
                   <Text className="mt-1.5 text-base font-bold text-[#F8FAFC]">{room.name}</Text>
-                  <Text className="mt-1 text-xs text-[#94A3B8]">
+                  <Text className="mt-1 text-xs text-[#CBD5E1]">
                     {room.media ? room.media.title : 'Pick video in room'} · {room.inviteCode}
                   </Text>
                 </Pressable>
@@ -426,6 +444,7 @@ export default function MobileRoomsScreen() {
           )}
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>
   );
 }

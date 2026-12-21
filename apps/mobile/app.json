@@ -7,10 +7,6 @@
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0D17",
-    "splash": {
-      "backgroundColor": "#0B0D17",
-      "resizeMode": "contain"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.flickfusion.app"

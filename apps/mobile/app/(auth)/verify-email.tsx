@@ -37,7 +37,16 @@ export default function MobileVerifyEmailScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 justify-center bg-[#0B0D17] px-6">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 justify-center bg-[#0B0D17] px-6"
+      style={{
+        flex: 1,
+        backgroundColor: '#0B0D17',
+        justifyContent: 'center',
+        paddingHorizontal: 24,
+      }}
+    >
       <View className="rounded-3xl border border-white/10 bg-[#131625] p-6">
         <Text className="text-xl font-bold text-[#F8FAFC]">Verify Your Email</Text>
         <Text className="mt-1 text-sm text-[#94A3B8]">

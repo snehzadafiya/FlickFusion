@@ -31,7 +31,17 @@ export default function OnboardingScreen() {
   const slide = SLIDES[step];
 
   return (
-    <SafeAreaView className="flex-1 justify-between bg-[#0B0D17] px-6 py-8">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 justify-between bg-[#0B0D17] px-6 py-8"
+      style={{
+        flex: 1,
+        backgroundColor: '#0B0D17',
+        justifyContent: 'space-between',
+        paddingHorizontal: 24,
+        paddingVertical: 32,
+      }}
+    >
       <View className="flex-row items-center justify-between">
         <FlickFusionLogo size={36} showWordmark />
         <Pressable onPress={() => router.replace('/(auth)/login')}>

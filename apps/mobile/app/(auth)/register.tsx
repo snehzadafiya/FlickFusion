@@ -63,12 +63,20 @@ export default function MobileRegisterScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
+        style={{ flex: 1 }}
       >
-        <ScrollView contentContainerClassName="flex-grow justify-center px-6 py-8">
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="flex-grow justify-center px-6 py-8"
+        >
           <View className="mb-6">
             <FlickFusionLogo size={36} showWordmark />
           </View>
@@ -129,10 +137,40 @@ export default function MobileRegisterScreen() {
                 </Text>
               </Pressable>
 
-              <View className="flex-row justify-center gap-1 pt-2">
-                <Text className="text-xs text-[#94A3B8]">Already registered?</Text>
-                <Link href="/(auth)/login" className="text-xs font-semibold text-[#A855F7]">
-                  Sign in
+              <View
+                className="mt-1 flex-row items-center justify-center gap-2 pt-3"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  paddingTop: 12,
+                }}
+              >
+                <Text
+                  className="text-sm text-[#CBD5E1]"
+                  style={{ color: '#CBD5E1', fontSize: 14 }}
+                >
+                  Already registered?
+                </Text>
+                <Link href="/(auth)/login" asChild>
+                  <Pressable
+                    hitSlop={12}
+                    className="rounded-lg bg-[#A855F7]/20 px-2.5 py-1"
+                    style={{
+                      backgroundColor: 'rgba(168, 85, 247, 0.22)',
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Text
+                      className="text-sm font-bold text-[#D8B4FE]"
+                      style={{ color: '#D8B4FE', fontSize: 14, fontWeight: '700' }}
+                    >
+                      Sign in
+                    </Text>
+                  </Pressable>
                 </Link>
               </View>
             </View>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   Text,
   TextInput,
@@ -14,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlickFusionApiError } from '@flickfusion/api-client';
 import { formatDuration } from '@flickfusion/config';
 import type { MediaHostDto, MediaItemDto } from '@flickfusion/shared-types';
-import { mobileApiClient } from '../../src/lib/api';
+import { mobileApiClient, resolveMobileAssetUrl } from '../../src/lib/api';
 import { uploadMobileVideoWithProgress } from '../../src/lib/mobileUpload';
 import { useMobileAuthStore } from '../../src/store/authStore';
 
@@ -25,6 +26,8 @@ export default function MobileLibraryScreen() {
   const [items, setItems] = useState<MediaItemDto[]>([]);
   const [hosts, setHosts] = useState<MediaHostDto[]>([]);
   const [search, setSearch] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'UPLOADED' | 'LAN'>('ALL');
+  const [showPairing, setShowPairing] = useState(false);
   const [pairingCode, setPairingCode] = useState('');
   const [manualIp, setManualIp] = useState('');
   const [loading, setLoading] = useState(false);
@@ -201,106 +204,186 @@ export default function MobileLibraryScreen() {
         <Pressable
           onPress={() => void handlePickFileVideo(true)}
           disabled={uploading}
-          className="items-center rounded-xl border border-white/10 bg-[#1C2033] py-2.5"
+          className="items-center rounded-xl border border-white/15 bg-[#1C2033] py-2.5"
         >
-          <Text className="text-xs font-semibold text-[#A855F7]">
+          <Text className="text-xs font-semibold text-[#D8B4FE]">
             {uploading ? 'Upload in progress...' : 'Upload From Files'}
           </Text>
         </Pressable>
       </View>
 
-      {/* Pair Windows Laptop */}
-      <View className="gap-3 rounded-3xl border border-white/10 bg-[#131625] p-4">
-        <Text className="text-sm font-bold text-[#F8FAFC]">
-          Stream From Windows Laptop (LAN)
-        </Text>
-        <Text className="text-xs text-[#94A3B8]">
-          Enter the pairing code or paste QR payload from your laptop’s Media Host (port 4747).
-        </Text>
-        <TextInput
-          value={pairingCode}
-          onChangeText={setPairingCode}
-          placeholder="Pairing code (e.g. FF-123456) or QR JSON"
-          placeholderTextColor="#64748B"
-          className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
-        />
-        <TextInput
-          value={manualIp}
-          onChangeText={setManualIp}
-          placeholder="Optional manual laptop IP (e.g. 192.168.1.25)"
-          placeholderTextColor="#64748B"
-          className="rounded-xl border border-white/10 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
-        />
+      {/* Pair Windows Laptop (Collapsible) */}
+      <View className="gap-3 rounded-3xl border border-white/15 bg-[#131625] p-4">
         <Pressable
-          onPress={() => void handlePairLaptop()}
-          className="items-center rounded-xl bg-[#EC4899] py-3"
+          onPress={() => setShowPairing((v) => !v)}
+          className="flex-row items-center justify-between gap-2"
         >
-          <Text className="text-xs font-semibold text-white">Pair Laptop Host</Text>
-        </Pressable>
-
-        {hosts.map((h) => (
-          <View key={h.id} className="rounded-xl bg-[#1C2033] p-3">
-            <Text className="text-xs font-semibold text-[#F8FAFC]">
-              {h.hostName} ({h.isOnline ? 'Online' : 'Offline'})
+          <View className="flex-1">
+            <Text className="text-sm font-bold text-[#F8FAFC]">
+              Windows Laptop Host ({hosts.length} paired)
             </Text>
-            <Text className="text-[11px] text-[#94A3B8]">
-              {h.localIp}:{h.port} · {h.sharedFolders.length} shared folder(s)
+            <Text className="text-[11px] text-[#CBD5E1]">
+              {hosts.length > 0
+                ? hosts.map((h) => `${h.hostName} (${h.isOnline ? 'Online' : 'Offline'})`).join(' · ')
+                : 'Pair your laptop on Wi-Fi (port 4747) to stream local folders'}
             </Text>
           </View>
-        ))}
+          <View className="rounded-xl bg-[#8B5CF6]/20 px-2.5 py-1.5">
+            <Text className="text-xs font-semibold text-[#D8B4FE]">
+              {showPairing ? 'Hide' : 'Connect'}
+            </Text>
+          </View>
+        </Pressable>
+
+        {showPairing && (
+          <View className="gap-3 border-t border-white/10 pt-3">
+            <Text className="text-xs text-[#CBD5E1]">
+              Enter the pairing code or paste QR payload from your laptop’s Media Host (port 4747).
+            </Text>
+            <TextInput
+              value={pairingCode}
+              onChangeText={setPairingCode}
+              placeholder="Pairing code (e.g. FF-123456) or QR JSON"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+            />
+            <TextInput
+              value={manualIp}
+              onChangeText={setManualIp}
+              placeholder="Optional manual laptop IP (e.g. 192.168.1.25)"
+              placeholderTextColor="#94A3B8"
+              className="rounded-xl border border-white/15 bg-[#1C2033] px-3.5 py-2.5 text-xs text-[#F8FAFC]"
+            />
+            <Pressable
+              onPress={() => void handlePairLaptop()}
+              className="items-center rounded-xl bg-[#EC4899] py-3"
+            >
+              <Text className="text-xs font-semibold text-white">Pair Laptop Host</Text>
+            </Pressable>
+
+            {hosts.map((h) => (
+              <View key={h.id} className="rounded-xl border border-white/10 bg-[#1C2033] p-3">
+                <Text className="text-xs font-semibold text-[#F8FAFC]">
+                  {h.hostName} ({h.isOnline ? 'Online' : 'Offline'})
+                </Text>
+                <Text className="text-[11px] text-[#CBD5E1]">
+                  {h.localIp}:{h.port} · {h.sharedFolders.length} shared folder(s)
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
 
       {user && (
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search your videos..."
-          placeholderTextColor="#64748B"
-          className="rounded-xl border border-white/10 bg-[#131625] px-4 py-2.5 text-xs text-[#F8FAFC]"
-        />
+        <View className="gap-2.5">
+          <TextInput
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Search your videos..."
+            placeholderTextColor="#94A3B8"
+            className="rounded-xl border border-white/15 bg-[#131625] px-4 py-2.5 text-xs text-[#F8FAFC]"
+          />
+          <View className="flex-row gap-2">
+            {(
+              [
+                { id: 'ALL', label: 'All Videos' },
+                { id: 'UPLOADED', label: 'Uploaded' },
+                { id: 'LAN', label: 'Laptop LAN' },
+              ] as const
+            ).map((chip) => (
+              <Pressable
+                key={chip.id}
+                onPress={() => setSourceFilter(chip.id)}
+                className={`rounded-full border px-3 py-1.5 ${
+                  sourceFilter === chip.id
+                    ? 'border-[#8B5CF6] bg-[#8B5CF6]'
+                    : 'border-white/15 bg-[#131625]'
+                }`}
+              >
+                <Text className="text-xs font-semibold text-white">{chip.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       )}
     </View>
   );
 
+  const filteredItems = items.filter((item) => {
+    if (sourceFilter === 'LAN') return item.sources[0]?.sourceType === 'LOCAL_HOST';
+    if (sourceFilter === 'UPLOADED') return item.sources[0]?.sourceType !== 'LOCAL_HOST';
+    return true;
+  });
+
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
       <FlatList
-        data={user ? items : []}
+        data={user ? filteredItems : []}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={headerContent}
+        keyboardShouldPersistTaps="handled"
         contentContainerClassName="px-4 py-5 pb-10"
         initialNumToRender={10}
         maxToRenderPerBatch={10}
         windowSize={7}
         removeClippedSubviews
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
-            className="mb-3 rounded-2xl border border-white/10 bg-[#1C2033] p-4"
-          >
-            <Text className="text-sm font-bold text-[#F8FAFC]">{item.title}</Text>
-            <Text className="mt-1 text-xs text-[#94A3B8]">
-              {item.sources[0]?.sourceType === 'LOCAL_HOST' ? 'Laptop LAN' : 'Uploaded'} ·{' '}
-              {item.durationSec > 0 ? formatDuration(item.durationSec) : 'Video'} · Tap to Watch
-            </Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) => {
+          const thumb = resolveMobileAssetUrl(item.thumbnailUrl);
+          const isLan = item.sources[0]?.sourceType === 'LOCAL_HOST';
+          return (
+            <Pressable
+              onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
+              className="mb-3 flex-row items-center gap-3 rounded-2xl border border-white/15 bg-[#1C2033] p-3"
+            >
+              {thumb ? (
+                <Image
+                  source={{ uri: thumb }}
+                  style={{ width: 96, height: 56, borderRadius: 10, backgroundColor: '#0B0D17' }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View className="h-[56px] w-[96px] items-center justify-center rounded-[10px] bg-[#0B0D17]">
+                  <Text className="text-xs font-bold text-[#D8B4FE]">
+                    {isLan ? 'LAN' : '▶ Video'}
+                  </Text>
+                </View>
+              )}
+              <View className="flex-1">
+                <Text className="text-sm font-bold text-[#F8FAFC]" numberOfLines={1}>
+                  {item.title}
+                </Text>
+                <Text className="mt-1 text-xs text-[#CBD5E1]">
+                  {isLan ? 'Laptop LAN' : 'Uploaded'} ·{' '}
+                  {item.durationSec > 0 ? formatDuration(item.durationSec) : 'Video'}
+                </Text>
+                <Text className="mt-0.5 text-[11px] font-semibold text-[#D8B4FE]">
+                  Tap to Watch
+                </Text>
+              </View>
+            </Pressable>
+          );
+        }}
         ListEmptyComponent={
           !user ? (
             <Pressable
               onPress={() => router.push('/(auth)/login')}
-              className="items-center rounded-xl bg-[#1C2033] py-3.5"
+              className="items-center rounded-xl border border-[#8B5CF6]/40 bg-[#1C2033] py-3.5"
             >
-              <Text className="text-xs font-semibold text-[#A855F7]">
+              <Text className="text-xs font-semibold text-[#D8B4FE]">
                 Sign In to Sync Your Library
               </Text>
             </Pressable>
           ) : loading ? (
             <ActivityIndicator color="#8B5CF6" />
           ) : (
-            <View className="rounded-2xl border border-white/10 bg-[#131625] p-5">
-              <Text className="text-xs text-[#94A3B8]">
-                No videos indexed yet. Upload a video or scan folders on your Windows Media Host.
+            <View className="rounded-2xl border border-white/15 bg-[#131625] p-5">
+              <Text className="text-xs text-[#CBD5E1]">
+                No matching videos yet. Upload a video or connect your Windows Media Host.
               </Text>
             </View>
           )

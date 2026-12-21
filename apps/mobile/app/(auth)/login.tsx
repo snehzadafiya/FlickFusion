@@ -54,16 +54,42 @@ export default function MobileLoginScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         className="flex-1"
+        style={{ flex: 1 }}
       >
-        <ScrollView contentContainerClassName="flex-grow justify-center px-6 py-8">
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="flex-grow justify-center px-6 py-8"
+        >
           <View className="mb-8 flex-row items-center justify-between">
             <FlickFusionLogo size={38} showWordmark showTagline />
-            <Link href="/onboarding" className="text-xs font-medium text-[#94A3B8]">
-              Tour
+            <Link href="/onboarding" asChild>
+              <Pressable
+                hitSlop={10}
+                className="rounded-full border border-white/15 bg-white/5 px-3 py-1.5"
+                style={{
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: 'rgba(255, 255, 255, 0.18)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                }}
+              >
+                <Text
+                  className="text-xs font-semibold text-[#E2E8F0]"
+                  style={{ color: '#E2E8F0', fontSize: 12, fontWeight: '600' }}
+                >
+                  Tour
+                </Text>
+              </Pressable>
             </Link>
           </View>
 
@@ -95,10 +121,22 @@ export default function MobileLoginScreen() {
               </View>
 
               <View>
-                <View className="mb-1.5 flex-row justify-between">
-                  <Text className="text-xs font-medium text-[#94A3B8]">Password</Text>
-                  <Link href="/(auth)/forgot-password" className="text-xs text-[#A855F7]">
-                    Forgot?
+                <View className="mb-1.5 flex-row items-center justify-between">
+                  <Text
+                    className="text-xs font-medium text-[#94A3B8]"
+                    style={{ color: '#94A3B8', fontSize: 12, fontWeight: '500' }}
+                  >
+                    Password
+                  </Text>
+                  <Link href="/(auth)/forgot-password" asChild>
+                    <Pressable hitSlop={10} className="px-1 py-0.5">
+                      <Text
+                        className="text-xs font-semibold text-[#D8B4FE]"
+                        style={{ color: '#D8B4FE', fontSize: 13, fontWeight: '600' }}
+                      >
+                        Forgot?
+                      </Text>
+                    </Pressable>
                   </Link>
                 </View>
                 <TextInput
@@ -121,10 +159,40 @@ export default function MobileLoginScreen() {
                 </Text>
               </Pressable>
 
-              <View className="flex-row justify-center gap-1 pt-2">
-                <Text className="text-xs text-[#94A3B8]">Need an account?</Text>
-                <Link href="/(auth)/register" className="text-xs font-semibold text-[#A855F7]">
-                  Sign up
+              <View
+                className="mt-1 flex-row items-center justify-center gap-2 pt-3"
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  paddingTop: 12,
+                }}
+              >
+                <Text
+                  className="text-sm text-[#CBD5E1]"
+                  style={{ color: '#CBD5E1', fontSize: 14 }}
+                >
+                  Need an account?
+                </Text>
+                <Link href="/(auth)/register" asChild>
+                  <Pressable
+                    hitSlop={12}
+                    className="rounded-lg bg-[#A855F7]/20 px-2.5 py-1"
+                    style={{
+                      backgroundColor: 'rgba(168, 85, 247, 0.22)',
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Text
+                      className="text-sm font-bold text-[#D8B4FE]"
+                      style={{ color: '#D8B4FE', fontSize: 14, fontWeight: '700' }}
+                    >
+                      Sign up
+                    </Text>
+                  </Pressable>
                 </Link>
               </View>
             </View>

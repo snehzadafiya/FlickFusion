@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -141,8 +143,20 @@ export default function MobileWatchScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
-      <ScrollView contentContainerClassName="gap-4 px-4 py-4">
+    <SafeAreaView
+      edges={['top', 'bottom']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        className="flex-1"
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 px-4 py-4 pb-8"
+        >
         <View className="flex-row items-center justify-between">
           <Pressable onPress={() => router.back()} className="rounded-xl bg-[#1C2033] px-3 py-1.5">
             <Text className="text-xs font-semibold text-[#F8FAFC]">← Back</Text>
@@ -243,7 +257,7 @@ export default function MobileWatchScreen() {
             </View>
 
             <View className="flex-row flex-wrap items-center gap-2 pt-1">
-              <Text className="text-xs text-[#94A3B8]">Speed:</Text>
+              <Text className="text-xs font-medium text-[#CBD5E1]">Speed:</Text>
               {[0.75, 1, 1.25, 1.5, 2].map((r) => (
                 <Pressable
                   key={r}
@@ -251,18 +265,20 @@ export default function MobileWatchScreen() {
                     player.playbackRate = r;
                     setSpeed(r);
                   }}
-                  className={`rounded-lg px-2.5 py-1 ${
-                    speed === r ? 'bg-[#8B5CF6]' : 'bg-[#1C2033]'
+                  className={`rounded-lg border px-2.5 py-1 ${
+                    speed === r
+                      ? 'border-[#8B5CF6] bg-[#8B5CF6]'
+                      : 'border-white/10 bg-[#1C2033]'
                   }`}
                 >
-                  <Text className="text-xs text-white">{r}x</Text>
+                  <Text className="text-xs font-semibold text-white">{r}x</Text>
                 </Pressable>
               ))}
             </View>
 
             {stream && stream.subtitles.length > 0 && (
               <View className="flex-row flex-wrap items-center gap-2 pt-1">
-                <Text className="text-xs text-[#94A3B8]">Subtitles:</Text>
+                <Text className="text-xs font-medium text-[#CBD5E1]">Subtitles:</Text>
                 <Pressable
                   onPress={() => setActiveSubId('off')}
                   className={`rounded-lg px-2.5 py-1 ${
@@ -305,7 +321,8 @@ export default function MobileWatchScreen() {
             }}
           />
         )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

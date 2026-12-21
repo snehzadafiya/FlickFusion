@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { AppState, Image, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { formatDuration } from '@flickfusion/config';
 import { SOCKET_EVENTS, type HomeFeedDto } from '@flickfusion/shared-types';
 import { FlickFusionLogo } from '../../src/components/FlickFusionLogo';
-import { mobileApiClient } from '../../src/lib/api';
+import { mobileApiClient, resolveMobileAssetUrl } from '../../src/lib/api';
 import { connectMobileSocket } from '../../src/lib/socket';
 import { useMobileAuthStore } from '../../src/store/authStore';
 
@@ -22,12 +23,12 @@ const SAMPLE_HOME_SHELVES = [
   {
     title: 'Recommended For You',
     sampleTitle: 'Cosmos Laundromat (Sample)',
-    note: 'TF-IDF & collaborative recommendations arrive in Phase 5.',
+    note: 'Personalized picks appear here once you watch or favourite videos.',
   },
   {
     title: 'Active Watch Parties',
     sampleTitle: 'Friday Indie Night · 4 Watching (Sample)',
-    note: 'Socket.IO synced rooms arrive in Phase 3.',
+    note: 'Create or join synchronized cinema rooms with voice and chat.',
   },
 ] as const;
 
@@ -103,9 +104,13 @@ export default function MobileHomeScreen() {
   }, [user, loadHomeFeed]);
 
   return (
-    <SafeAreaView className="flex-1 bg-[#0B0D17]">
+    <SafeAreaView
+      edges={['top']}
+      className="flex-1 bg-[#0B0D17]"
+      style={{ flex: 1, backgroundColor: '#0B0D17' }}
+    >
       <ScrollView contentContainerClassName="gap-5 px-4 py-4 pb-8">
-        <View className="flex-row items-center justify-between">
+        <View className="flex-row items-center justify-between gap-2">
           <FlickFusionLogo size={34} showWordmark />
           {!user ? (
             <Pressable
@@ -115,29 +120,37 @@ export default function MobileHomeScreen() {
               <Text className="text-xs font-semibold text-white">Sign In</Text>
             </Pressable>
           ) : (
-            <Pressable
-              onPress={() => router.push('/(tabs)/profile')}
-              className="rounded-full bg-[#1C2033] px-3 py-1.5"
-            >
-              <Text className="text-xs font-semibold text-[#A855F7]">@{user.username}</Text>
-            </Pressable>
+            <View className="flex-row items-center gap-2">
+              <Pressable
+                onPress={() => router.push('/(tabs)/rooms')}
+                className="rounded-full bg-[#8B5CF6]/25 px-3 py-1.5"
+              >
+                <Text className="text-xs font-semibold text-[#D8B4FE]">+ Room</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/(tabs)/profile')}
+                className="rounded-full border border-white/10 bg-[#1C2033] px-3 py-1.5"
+              >
+                <Text className="text-xs font-semibold text-[#D8B4FE]">@{user.username}</Text>
+              </Pressable>
+            </View>
           )}
         </View>
 
-        <View className="rounded-3xl border border-white/10 bg-[#131625] p-5">
-          <Text className="text-xs font-semibold uppercase tracking-wider text-[#EC4899]">
+        <View className="rounded-3xl border border-white/15 bg-[#131625] p-5">
+          <Text className="text-xs font-semibold uppercase tracking-wider text-[#F472B6]">
             Watch Together. Stay Connected.
           </Text>
           <Text className="mt-2 text-2xl font-bold text-[#F8FAFC]">
             Welcome, {user?.profile.displayName ?? 'Guest Explorer'}
           </Text>
-          <Text className="mt-1.5 text-xs leading-5 text-[#94A3B8]">
-            Phase 2 streaming is ready: play phone videos, pair with your Windows laptop over
-            Wi-Fi, and sync watch progress.
+          <Text className="mt-1.5 text-xs leading-5 text-[#CBD5E1]">
+            Play phone videos, pair with your Windows laptop over Wi-Fi, stream with AI subtitles,
+            and host synchronized watch parties with friends.
           </Text>
 
           <View className="mt-4 flex-row items-center justify-between border-t border-white/10 pt-3">
-            <Text className="text-xs text-[#94A3B8]">Show labelled sample previews</Text>
+            <Text className="text-xs text-[#CBD5E1]">Show labelled sample previews</Text>
             <Switch
               value={showSamplePreviews}
               onValueChange={setShowSamplePreviews}
@@ -147,45 +160,96 @@ export default function MobileHomeScreen() {
         </View>
 
         {feed && feed.continueWatching.length > 0 && (
-          <View className="gap-2">
+          <View className="gap-2.5">
             <Text className="text-base font-bold text-[#F8FAFC]">Continue Watching</Text>
-            {feed.continueWatching.map((entry) => (
-              <Pressable
-                key={entry.id}
-                onPress={() =>
-                  router.push({ pathname: '/watch/[id]', params: { id: entry.media.id } })
-                }
-                className="rounded-2xl border border-white/10 bg-[#1C2033] p-4"
-              >
-                <Text className="text-sm font-semibold text-[#F8FAFC]">{entry.media.title}</Text>
-                <Text className="mt-1 text-xs text-[#A855F7]">
-                  Resume at {entry.positionSec}s
-                </Text>
-              </Pressable>
-            ))}
+            {feed.continueWatching.map((entry) => {
+              const thumb = resolveMobileAssetUrl(entry.media.thumbnailUrl);
+              const totalSec = entry.durationSec || entry.media.durationSec || 0;
+              const pct =
+                totalSec > 0
+                  ? Math.min(100, Math.max(4, Math.round((entry.positionSec / totalSec) * 100)))
+                  : 0;
+              return (
+                <Pressable
+                  key={entry.id}
+                  onPress={() =>
+                    router.push({ pathname: '/watch/[id]', params: { id: entry.media.id } })
+                  }
+                  className="flex-row items-center gap-3 rounded-2xl border border-white/15 bg-[#1C2033] p-3"
+                >
+                  {thumb ? (
+                    <Image
+                      source={{ uri: thumb }}
+                      style={{ width: 92, height: 56, borderRadius: 10, backgroundColor: '#0B0D17' }}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View className="h-[56px] w-[92px] items-center justify-center rounded-[10px] bg-[#0B0D17]">
+                      <Text className="text-xs font-bold text-[#D8B4FE]">▶ Play</Text>
+                    </View>
+                  )}
+                  <View className="flex-1">
+                    <Text className="text-sm font-semibold text-[#F8FAFC]" numberOfLines={1}>
+                      {entry.media.title}
+                    </Text>
+                    <Text className="mt-0.5 text-xs font-medium text-[#D8B4FE]">
+                      Resume at {formatDuration(entry.positionSec)}
+                      {totalSec > 0 ? ` · ${pct}%` : ''}
+                    </Text>
+                    {totalSec > 0 && (
+                      <View className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <View
+                          className="h-full rounded-full bg-[#EC4899]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         )}
 
         {feed && feed.recentlyAdded.length > 0 && (
-          <View className="gap-2">
+          <View className="gap-2.5">
             <Text className="text-base font-bold text-[#F8FAFC]">Recently Added</Text>
-            {feed.recentlyAdded.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
-                className="rounded-2xl border border-white/10 bg-[#1C2033] p-4"
-              >
-                <Text className="text-sm font-semibold text-[#F8FAFC]">{item.title}</Text>
-                <Text className="mt-1 text-xs text-[#94A3B8]">
-                  {item.sources[0]?.sourceType === 'LOCAL_HOST' ? 'Laptop LAN' : 'Library'}
-                </Text>
-              </Pressable>
-            ))}
+            {feed.recentlyAdded.map((item) => {
+              const thumb = resolveMobileAssetUrl(item.thumbnailUrl);
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
+                  className="flex-row items-center gap-3 rounded-2xl border border-white/15 bg-[#1C2033] p-3"
+                >
+                  {thumb ? (
+                    <Image
+                      source={{ uri: thumb }}
+                      style={{ width: 84, height: 52, borderRadius: 10, backgroundColor: '#0B0D17' }}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View className="h-[52px] w-[84px] items-center justify-center rounded-[10px] bg-[#0B0D17]">
+                      <Text className="text-xs font-bold text-[#D8B4FE]">Video</Text>
+                    </View>
+                  )}
+                  <View className="flex-1">
+                    <Text className="text-sm font-semibold text-[#F8FAFC]" numberOfLines={1}>
+                      {item.title}
+                    </Text>
+                    <Text className="mt-1 text-xs text-[#CBD5E1]">
+                      {item.sources[0]?.sourceType === 'LOCAL_HOST' ? 'Laptop LAN' : 'Library'}
+                      {item.durationSec > 0 ? ` · ${formatDuration(item.durationSec)}` : ''}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         )}
 
         {feed && feed.recommended && feed.recommended.length > 0 && (
-          <View className="gap-2">
+          <View className="gap-2.5">
             <Text className="text-base font-bold text-[#F8FAFC]">Recommended For You</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View className="flex-row gap-3">
@@ -195,15 +259,15 @@ export default function MobileHomeScreen() {
                     onPress={() =>
                       router.push({ pathname: '/watch/[id]', params: { id: rec.media.id } })
                     }
-                    className="w-48 rounded-2xl border border-white/10 bg-[#1C2033] p-3.5"
+                    className="w-52 rounded-2xl border border-white/15 bg-[#1C2033] p-3.5"
                   >
-                    <Text className="text-[10px] font-semibold uppercase text-[#A855F7]">
+                    <Text className="text-[10px] font-semibold uppercase text-[#D8B4FE]">
                       {rec.strategy === 'cold-start' ? 'Starter Pick' : 'AI Match'}
                     </Text>
                     <Text className="mt-1 text-sm font-bold text-[#F8FAFC]" numberOfLines={1}>
                       {rec.media.title}
                     </Text>
-                    <Text className="mt-1 text-[11px] text-[#94A3B8]" numberOfLines={2}>
+                    <Text className="mt-1 text-[11px] text-[#CBD5E1]" numberOfLines={2}>
                       {rec.reason}
                     </Text>
                   </Pressable>
@@ -214,16 +278,16 @@ export default function MobileHomeScreen() {
         )}
 
         {feed && feed.activeRooms && feed.activeRooms.length > 0 && (
-          <View className="gap-2">
+          <View className="gap-2.5">
             <Text className="text-base font-bold text-[#F8FAFC]">Active Watch Parties</Text>
             {feed.activeRooms.slice(0, 5).map((room) => (
               <Pressable
                 key={room.id}
                 onPress={() => router.push({ pathname: '/room/[id]', params: { id: room.id } })}
-                className="rounded-2xl border border-white/10 bg-[#1C2033] p-4"
+                className="rounded-2xl border border-white/15 bg-[#1C2033] p-4"
               >
                 <Text className="text-sm font-semibold text-[#F8FAFC]">{room.name}</Text>
-                <Text className="mt-1 text-xs text-[#A855F7]">
+                <Text className="mt-1 text-xs font-medium text-[#D8B4FE]">
                   {room.participants.length}/{room.maxParticipants} watching · {room.inviteCode}
                 </Text>
               </Pressable>

@@ -28,6 +28,7 @@ export function MobileAiDrawer({
   currentPositionSec,
   onSeekToSec,
   onSubtitlesUpdated,
+  defaultExpanded = false,
 }: {
   mediaId: string;
   mediaTitle: string;
@@ -38,8 +39,9 @@ export function MobileAiDrawer({
   currentPositionSec: number;
   onSeekToSec: (sec: number) => void;
   onSubtitlesUpdated: () => Promise<void> | void;
+  defaultExpanded?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(defaultExpanded));
   const [tab, setTab] = useState<'assistant' | 'subtitles' | 'search'>('assistant');
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
@@ -162,19 +164,21 @@ export function MobileAiDrawer({
   };
 
   return (
-    <View className="gap-3 rounded-2xl border border-white/10 bg-[#131625] p-3.5">
+    <View className="gap-3 rounded-2xl border border-white/15 bg-[#131625] p-3.5">
       <View className="flex-row items-center justify-between">
         <View className="flex-1 pr-2">
-          <Text className="text-xs font-bold text-[#F8FAFC]">AI Tools · {mediaTitle}</Text>
-          <Text className="text-[10px] text-[#22C55E]">
+          <Text className="text-xs font-bold text-[#F8FAFC]" numberOfLines={1}>
+            AI Tools · {mediaTitle}
+          </Text>
+          <Text className="text-[11px] text-[#4ADE80]">
             Spoiler Guard ≤ {formatDuration(currentPositionSec)}
           </Text>
         </View>
         <Pressable
           onPress={() => setExpanded((v) => !v)}
-          className="rounded-xl bg-[#8B5CF6]/25 px-3 py-1.5"
+          className="rounded-xl border border-[#A855F7]/40 bg-[#8B5CF6]/25 px-3 py-1.5"
         >
-          <Text className="text-xs font-semibold text-[#C084FC]">
+          <Text className="text-xs font-semibold text-[#D8B4FE]">
             {expanded ? 'Hide AI' : 'Open AI Studio'}
           </Text>
         </Pressable>
@@ -219,9 +223,9 @@ export function MobileAiDrawer({
                         setQuestion(prompt);
                         void handleAsk(prompt);
                       }}
-                      className="rounded-lg bg-[#1C2033] px-2.5 py-1.5"
+                      className="rounded-lg border border-white/10 bg-[#1C2033] px-2.5 py-1.5"
                     >
-                      <Text className="text-[11px] text-[#CBD5E1]">{prompt}</Text>
+                      <Text className="text-[11px] text-[#E2E8F0]">{prompt}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -233,8 +237,8 @@ export function MobileAiDrawer({
                   onSubmitEditing={() => void handleAsk(question)}
                   returnKeyType="send"
                   placeholder="Ask spoiler-safe question..."
-                  placeholderTextColor="#64748B"
-                  className="flex-1 rounded-xl border border-white/10 bg-[#1C2033] px-3 py-2 text-xs text-[#F8FAFC]"
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 rounded-xl border border-white/15 bg-[#1C2033] px-3 py-2 text-xs text-[#F8FAFC]"
                 />
                 <Pressable
                   onPress={() => void handleAsk(question)}
@@ -281,11 +285,11 @@ export function MobileAiDrawer({
                       onPress={() => void onSubtitlesUpdated()}
                       className="rounded-lg bg-[#131625] px-2.5 py-1"
                     >
-                      <Text className="text-[11px] font-semibold text-[#A855F7]">Refresh</Text>
+                      <Text className="text-[11px] font-semibold text-[#D8B4FE]">Refresh</Text>
                     </Pressable>
                   </View>
                   {subtitles.length === 0 ? (
-                    <Text className="text-[11px] text-[#94A3B8]">
+                    <Text className="text-[11px] text-[#CBD5E1]">
                       No subtitles attached yet. Ask the video owner to generate Whisper subtitles,
                       then tap Refresh.
                     </Text>
@@ -316,7 +320,7 @@ export function MobileAiDrawer({
               )}
 
               {!isOwner ? (
-                <Text className="text-[11px] text-[#94A3B8]">
+                <Text className="text-[11px] text-[#CBD5E1]">
                   Watch party viewers can enable or switch tracks above; generating new Whisper or
                   translated tracks is reserved for the video owner.
                 </Text>
@@ -331,7 +335,7 @@ export function MobileAiDrawer({
                     </Text>
                   </Pressable>
                   {activeJob && (
-                    <Text className="text-[11px] text-[#A855F7]">
+                    <Text className="text-[11px] text-[#D8B4FE]">
                       Status: {activeJob.status} ({activeJob.progressPct}%)
                     </Text>
                   )}
@@ -370,8 +374,8 @@ export function MobileAiDrawer({
                   onSubmitEditing={() => void handleSearch()}
                   returnKeyType="search"
                   placeholder="Find dialogue or scene..."
-                  placeholderTextColor="#64748B"
-                  className="flex-1 rounded-xl border border-white/10 bg-[#1C2033] px-3 py-2 text-xs text-[#F8FAFC]"
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 rounded-xl border border-white/15 bg-[#1C2033] px-3 py-2 text-xs text-[#F8FAFC]"
                 />
                 <Pressable
                   onPress={() => void handleSearch()}
@@ -387,12 +391,12 @@ export function MobileAiDrawer({
                 <Pressable
                   key={`${h.chunkIndex}-${idx}`}
                   onPress={() => onSeekToSec(h.startSec)}
-                  className="flex-row items-center justify-between gap-2 rounded-xl bg-[#1C2033] p-2.5"
+                  className="flex-row items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#1C2033] p-2.5"
                 >
                   <Text className="flex-1 text-xs text-[#F8FAFC]" numberOfLines={2}>
                     {h.text}
                   </Text>
-                  <Text className="text-[11px] font-bold text-[#C084FC]">
+                  <Text className="text-[11px] font-bold text-[#D8B4FE]">
                     {formatDuration(h.startSec)}
                   </Text>
                 </Pressable>
