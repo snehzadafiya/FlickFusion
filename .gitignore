@@ -29,6 +29,10 @@ __pycache__/
 logs/
 *.log
 uploads/
+services/api/storage/avatars/
+services/api/storage/media/
+services/api/storage/thumbnails/
+services/api/storage/hls/
 tmp/
 temp/
 
