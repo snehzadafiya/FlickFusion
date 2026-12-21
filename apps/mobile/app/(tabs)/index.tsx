@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Image, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { AppState, Image, Modal, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatDuration } from '@flickfusion/config';
 import { SOCKET_EVENTS, type HomeFeedDto } from '@flickfusion/shared-types';
 import { FlickFusionLogo } from '../../src/components/FlickFusionLogo';
+import { MobileNotificationsCard } from '../../src/components/MobileNotificationsCard';
 import { mobileApiClient, resolveMobileAssetUrl } from '../../src/lib/api';
 import { connectMobileSocket } from '../../src/lib/socket';
 import { useMobileAuthStore } from '../../src/store/authStore';
@@ -37,12 +38,18 @@ export default function MobileHomeScreen() {
   const user = useMobileAuthStore((s) => s.user);
   const [showSamplePreviews, setShowSamplePreviews] = useState(true);
   const [feed, setFeed] = useState<HomeFeedDto | null>(null);
+  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [showNotifications, setShowNotifications] = useState(false);
 
   const loadHomeFeed = useCallback(() => {
     if (!user) return;
     mobileApiClient.media
       .homeFeed()
       .then((res) => setFeed(res))
+      .catch(() => undefined);
+    mobileApiClient.notifications
+      .list({ limit: 8 })
+      .then((res) => setUnreadNotifs(res.unreadCount))
       .catch(() => undefined);
   }, [user]);
 
@@ -79,13 +86,18 @@ export default function MobileHomeScreen() {
       const onRoomChanged = () => {
         loadHomeFeed();
       };
+      const onNotifNew = () => {
+        loadHomeFeed();
+      };
       socket.on(SOCKET_EVENTS.ROOM_CLOSED, onRoomClosed);
       socket.on(SOCKET_EVENTS.ROOM_UPDATED, onRoomChanged);
+      socket.on(SOCKET_EVENTS.NOTIFICATION_NEW, onNotifNew);
       socket.on('room:invitation', onRoomChanged);
 
       cleanupSocket = () => {
         socket.off(SOCKET_EVENTS.ROOM_CLOSED, onRoomClosed);
         socket.off(SOCKET_EVENTS.ROOM_UPDATED, onRoomChanged);
+        socket.off(SOCKET_EVENTS.NOTIFICATION_NEW, onNotifNew);
         socket.off('room:invitation', onRoomChanged);
       };
     });
@@ -120,18 +132,34 @@ export default function MobileHomeScreen() {
               <Text className="text-xs font-semibold text-white">Sign In</Text>
             </Pressable>
           ) : (
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row items-center gap-1.5">
+              <Pressable
+                onPress={() => setShowNotifications(true)}
+                hitSlop={8}
+                className="relative rounded-full border border-white/15 bg-[#1C2033] px-2.5 py-1.5"
+              >
+                <Text className="text-xs font-semibold text-[#F8FAFC]">🔔</Text>
+                {unreadNotifs > 0 && (
+                  <View className="absolute -right-1 -top-1 min-w-[16px] items-center justify-center rounded-full bg-[#EC4899] px-1">
+                    <Text className="text-[10px] font-bold text-white">
+                      {unreadNotifs > 9 ? '9+' : unreadNotifs}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
               <Pressable
                 onPress={() => router.push('/(tabs)/rooms')}
-                className="rounded-full bg-[#8B5CF6]/25 px-3 py-1.5"
+                className="rounded-full bg-[#8B5CF6]/25 px-2.5 py-1.5"
               >
                 <Text className="text-xs font-semibold text-[#D8B4FE]">+ Room</Text>
               </Pressable>
               <Pressable
                 onPress={() => router.push('/(tabs)/profile')}
-                className="rounded-full border border-white/10 bg-[#1C2033] px-3 py-1.5"
+                className="max-w-[96px] rounded-full border border-white/10 bg-[#1C2033] px-2.5 py-1.5"
               >
-                <Text className="text-xs font-semibold text-[#D8B4FE]">@{user.username}</Text>
+                <Text className="text-xs font-semibold text-[#D8B4FE]" numberOfLines={1}>
+                  @{user.username}
+                </Text>
               </Pressable>
             </View>
           )}
@@ -328,6 +356,40 @@ export default function MobileHomeScreen() {
           );
         })}
       </ScrollView>
+
+      <Modal
+        visible={showNotifications}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowNotifications(false)}
+      >
+        <View
+          className="flex-1 justify-end bg-black/75 px-3 pb-6 pt-12"
+          style={{
+            flex: 1,
+            justifyContent: 'flex-end',
+            backgroundColor: 'rgba(11, 13, 23, 0.85)',
+            paddingHorizontal: 12,
+            paddingBottom: 24,
+            paddingTop: 48,
+          }}
+        >
+          <View className="max-h-[82%] overflow-hidden rounded-3xl border border-white/15 bg-[#0B0D17] p-3">
+            <View className="mb-2 flex-row items-center justify-between px-2 pt-1">
+              <Text className="text-sm font-bold text-[#F8FAFC]">Activity & Invitations</Text>
+              <Pressable
+                onPress={() => setShowNotifications(false)}
+                className="rounded-full bg-[#1C2033] px-3 py-1"
+              >
+                <Text className="text-xs font-semibold text-[#D8B4FE]">Close</Text>
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <MobileNotificationsCard onUnreadCountChange={setUnreadNotifs} />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

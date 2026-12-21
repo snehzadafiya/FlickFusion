@@ -26,7 +26,9 @@ export default function MobileLibraryScreen() {
   const [items, setItems] = useState<MediaItemDto[]>([]);
   const [hosts, setHosts] = useState<MediaHostDto[]>([]);
   const [search, setSearch] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'UPLOADED' | 'LAN'>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'FAVOURITES' | 'UPLOADED' | 'LAN'>(
+    'ALL',
+  );
   const [showPairing, setShowPairing] = useState(false);
   const [pairingCode, setPairingCode] = useState('');
   const [manualIp, setManualIp] = useState('');
@@ -54,6 +56,17 @@ export default function MobileLibraryScreen() {
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+
+  const handleToggleFavourite = async (mediaId: string) => {
+    try {
+      const res = await mobileApiClient.media.toggleFavourite(mediaId);
+      setItems((prev) =>
+        prev.map((m) => (m.id === mediaId ? { ...m, isFavourite: res.isFavourite } : m)),
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof FlickFusionApiError ? err.message : 'Could not update favourite.');
+    }
+  };
 
   const uploadPickedAsset = async (asset: {
     uri: string;
@@ -284,10 +297,11 @@ export default function MobileLibraryScreen() {
             placeholderTextColor="#94A3B8"
             className="rounded-xl border border-white/15 bg-[#131625] px-4 py-2.5 text-xs text-[#F8FAFC]"
           />
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             {(
               [
                 { id: 'ALL', label: 'All Videos' },
+                { id: 'FAVOURITES', label: 'Favourites' },
                 { id: 'UPLOADED', label: 'Uploaded' },
                 { id: 'LAN', label: 'Laptop LAN' },
               ] as const
@@ -311,6 +325,7 @@ export default function MobileLibraryScreen() {
   );
 
   const filteredItems = items.filter((item) => {
+    if (sourceFilter === 'FAVOURITES') return item.isFavourite;
     if (sourceFilter === 'LAN') return item.sources[0]?.sourceType === 'LOCAL_HOST';
     if (sourceFilter === 'UPLOADED') return item.sources[0]?.sourceType !== 'LOCAL_HOST';
     return true;
@@ -336,36 +351,51 @@ export default function MobileLibraryScreen() {
           const thumb = resolveMobileAssetUrl(item.thumbnailUrl);
           const isLan = item.sources[0]?.sourceType === 'LOCAL_HOST';
           return (
-            <Pressable
-              onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
-              className="mb-3 flex-row items-center gap-3 rounded-2xl border border-white/15 bg-[#1C2033] p-3"
-            >
-              {thumb ? (
-                <Image
-                  source={{ uri: thumb }}
-                  style={{ width: 96, height: 56, borderRadius: 10, backgroundColor: '#0B0D17' }}
-                  resizeMode="cover"
-                />
-              ) : (
-                <View className="h-[56px] w-[96px] items-center justify-center rounded-[10px] bg-[#0B0D17]">
-                  <Text className="text-xs font-bold text-[#D8B4FE]">
-                    {isLan ? 'LAN' : '▶ Video'}
+            <View className="mb-3 flex-row items-center gap-2 rounded-2xl border border-white/15 bg-[#1C2033] p-3">
+              <Pressable
+                onPress={() => router.push({ pathname: '/watch/[id]', params: { id: item.id } })}
+                className="flex-1 flex-row items-center gap-3"
+              >
+                {thumb ? (
+                  <Image
+                    source={{ uri: thumb }}
+                    style={{ width: 96, height: 56, borderRadius: 10, backgroundColor: '#0B0D17' }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View className="h-[56px] w-[96px] items-center justify-center rounded-[10px] bg-[#0B0D17]">
+                    <Text className="text-xs font-bold text-[#D8B4FE]">
+                      {isLan ? 'LAN' : '▶ Video'}
+                    </Text>
+                  </View>
+                )}
+                <View className="flex-1">
+                  <Text className="text-sm font-bold text-[#F8FAFC]" numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text className="mt-1 text-xs text-[#CBD5E1]">
+                    {isLan ? 'Laptop LAN' : 'Uploaded'} ·{' '}
+                    {item.durationSec > 0 ? formatDuration(item.durationSec) : 'Video'}
+                  </Text>
+                  <Text className="mt-0.5 text-[11px] font-semibold text-[#D8B4FE]">
+                    Tap to Watch
                   </Text>
                 </View>
-              )}
-              <View className="flex-1">
-                <Text className="text-sm font-bold text-[#F8FAFC]" numberOfLines={1}>
-                  {item.title}
+              </Pressable>
+              <Pressable
+                onPress={() => void handleToggleFavourite(item.id)}
+                hitSlop={10}
+                className="rounded-xl border border-white/10 bg-[#131625] px-2.5 py-2"
+              >
+                <Text
+                  className={`text-sm font-bold ${
+                    item.isFavourite ? 'text-[#EC4899]' : 'text-[#CBD5E1]'
+                  }`}
+                >
+                  {item.isFavourite ? '♥' : '♡'}
                 </Text>
-                <Text className="mt-1 text-xs text-[#CBD5E1]">
-                  {isLan ? 'Laptop LAN' : 'Uploaded'} ·{' '}
-                  {item.durationSec > 0 ? formatDuration(item.durationSec) : 'Video'}
-                </Text>
-                <Text className="mt-0.5 text-[11px] font-semibold text-[#D8B4FE]">
-                  Tap to Watch
-                </Text>
-              </View>
-            </Pressable>
+              </Pressable>
+            </View>
           );
         }}
         ListEmptyComponent={
