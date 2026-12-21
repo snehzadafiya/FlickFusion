@@ -37,6 +37,32 @@ export function computeDriftCorrection(
   return { driftSec, action: 'seek', targetPositionSec };
 }
 
+export async function measureBestClockOffsetMs(
+  pingServerTime: () => Promise<number | null>,
+  samples = 3,
+): Promise<number | null> {
+  let bestRtt = Number.POSITIVE_INFINITY;
+  let bestOffset: number | null = null;
+
+  for (let i = 0; i < samples; i++) {
+    const t0 = Date.now();
+    const serverTimeMs = await pingServerTime().catch(() => null);
+    const t1 = Date.now();
+    if (typeof serverTimeMs === 'number' && Number.isFinite(serverTimeMs)) {
+      const rtt = Math.max(0, t1 - t0);
+      if (rtt < bestRtt) {
+        bestRtt = rtt;
+        bestOffset = serverTimeMs - (t0 + rtt / 2);
+      }
+    }
+    if (i < samples - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+  }
+
+  return bestOffset;
+}
+
 /** Bounded LRU-like event ID deduplication helper for Socket.IO control messages. */
 export class EventDeduplicator {
   private readonly seen = new Set<string>();

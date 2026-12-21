@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { measureBestClockOffsetMs } from '@flickfusion/config';
 import { SOCKET_EVENTS } from '@flickfusion/shared-types';
 import { mobileApiClient } from './api';
 
@@ -14,21 +15,28 @@ export function getMobileClockOffsetMs(): number {
 }
 
 export async function syncMobileClock(socket: Socket): Promise<number> {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    socket.emit(
-      SOCKET_EVENTS.TIME_PING,
-      {},
-      (ack?: { ok?: boolean; data?: { serverTimeMs?: number } }) => {
-        const t1 = Date.now();
-        if (ack?.ok && typeof ack.data?.serverTimeMs === 'number') {
-          const rtt = Math.max(0, t1 - t0);
-          serverClockOffsetMs = ack.data.serverTimeMs - (t0 + rtt / 2);
-        }
-        resolve(serverClockOffsetMs);
-      },
-    );
-  });
+  const bestOffset = await measureBestClockOffsetMs(
+    () =>
+      new Promise<number | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), 2500);
+        socket.emit(
+          SOCKET_EVENTS.TIME_PING,
+          {},
+          (ack?: { ok?: boolean; data?: { serverTimeMs?: number } }) => {
+            clearTimeout(timer);
+            if (ack?.ok && typeof ack.data?.serverTimeMs === 'number') {
+              resolve(ack.data.serverTimeMs);
+            } else {
+              resolve(null);
+            }
+          },
+        );
+      }),
+  );
+  if (bestOffset !== null) {
+    serverClockOffsetMs = bestOffset;
+  }
+  return serverClockOffsetMs;
 }
 
 export async function connectMobileSocket(): Promise<Socket | null> {

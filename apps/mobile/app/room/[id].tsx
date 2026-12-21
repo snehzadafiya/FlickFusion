@@ -48,6 +48,7 @@ interface RoomSyncedPlayerProps {
   videoViewRef: React.RefObject<VideoView | null>;
   activeCueText?: string | null;
   onPlayerReady: (player: VideoPlayer | null) => void;
+  onStatusChange: (status: 'idle' | 'loading' | 'readyToPlay' | 'error') => void;
   onSyncTrigger: (player: VideoPlayer) => void;
   onStreamError: (message: string | null) => void;
 }
@@ -59,6 +60,7 @@ function RoomSyncedPlayer({
   videoViewRef,
   activeCueText,
   onPlayerReady,
+  onStatusChange,
   onSyncTrigger,
   onStreamError,
 }: RoomSyncedPlayerProps) {
@@ -71,10 +73,12 @@ function RoomSyncedPlayer({
 
   useEffect(() => {
     onPlayerReady(player);
-    onSyncTrigger(player);
+    setPlayerStatus('loading');
+    onStatusChange('loading');
 
     const sub = player.addListener('statusChange', ({ status, error }) => {
       setPlayerStatus(status);
+      onStatusChange(status);
       if (status === 'readyToPlay') {
         onStreamError(null);
         onSyncTrigger(player);
@@ -88,9 +92,10 @@ function RoomSyncedPlayer({
 
     return () => {
       sub.remove();
+      onStatusChange('loading');
       onPlayerReady(null);
     };
-  }, [player, onPlayerReady, onSyncTrigger, onStreamError]);
+  }, [player, onPlayerReady, onStatusChange, onSyncTrigger, onStreamError]);
 
   return (
     <View style={{ position: 'relative', backgroundColor: '#000000' }}>
@@ -163,6 +168,9 @@ export default function MobileWatchRoomScreen() {
   const latestSyncRef = useRef<RoomSocketSyncPayload | null>(null);
   const playableUrlRef = useRef<string>('');
   const roomMediaIdRef = useRef<string | null>(null);
+  const playerStatusRef = useRef<'idle' | 'loading' | 'readyToPlay' | 'error'>('loading');
+  const lastPeriodicSeekAtRef = useRef<number>(0);
+  const lastAppliedSeqRef = useRef<number>(0);
 
   const [room, setRoom] = useState<WatchRoomDto | null>(null);
   const [compactPlayer, setCompactPlayer] = useState(false);
@@ -273,32 +281,62 @@ export default function MobileWatchRoomScreen() {
     roomMediaIdRef.current = room?.mediaId ?? null;
   }, [room?.mediaId]);
 
+  const handlePlayerStatusChange = useCallback(
+    (status: 'idle' | 'loading' | 'readyToPlay' | 'error') => {
+      playerStatusRef.current = status;
+    },
+    [],
+  );
+
   const applySyncToPlayer = useCallback(
     (targetPlayer: VideoPlayer | null, sync: RoomSocketSyncPayload | null, forceSeek = false) => {
       if (sync) {
         latestSyncRef.current = sync;
       }
       const activeSync = sync ?? latestSyncRef.current;
-      if (!targetPlayer || !activeSync || !playableUrlRef.current) return;
+      if (
+        !targetPlayer ||
+        !activeSync ||
+        !playableUrlRef.current ||
+        playerStatusRef.current !== 'readyToPlay'
+      ) {
+        return;
+      }
 
-      const nowServerMs = Date.now() + getMobileClockOffsetMs();
+      const seqChanged = activeSync.sequence !== lastAppliedSeqRef.current;
+      const isAuthoritativeChange = forceSeek || seqChanged;
+      const nowMs = Date.now();
+      const nowServerMs = nowMs + getMobileClockOffsetMs();
       const targetPos = projectPlaybackPosition(activeSync, nowServerMs);
+      const tolerance = isAuthoritativeChange ? 0.45 : 1.5;
       const drift = computeDriftCorrection(
         targetPlayer.currentTime || 0,
         targetPos,
-        forceSeek ? 0.4 : 0.9,
+        tolerance,
       );
-      if (drift.action === 'seek') {
+
+      if (
+        drift.action === 'seek' &&
+        (isAuthoritativeChange || nowMs - lastPeriodicSeekAtRef.current >= 4500)
+      ) {
         targetPlayer.currentTime = targetPos;
+        lastPeriodicSeekAtRef.current = nowMs;
       }
-      if (targetPlayer.playbackRate !== activeSync.playbackRate) {
-        targetPlayer.playbackRate = activeSync.playbackRate;
+
+      const targetRate = activeSync.playbackRate > 0 ? activeSync.playbackRate : 1;
+      if (Math.abs((targetPlayer.playbackRate || 1) - targetRate) > 0.01) {
+        targetPlayer.playbackRate = targetRate;
       }
+
       if (activeSync.isPlaying) {
-        targetPlayer.play();
-      } else {
+        if (!targetPlayer.playing) {
+          targetPlayer.play();
+        }
+      } else if (targetPlayer.playing) {
         targetPlayer.pause();
       }
+
+      lastAppliedSeqRef.current = activeSync.sequence;
     },
     [],
   );
@@ -596,7 +634,13 @@ export default function MobileWatchRoomScreen() {
             </Pressable>
           )}
           <Pressable
-            onPress={() => socketRef.current?.emit(SOCKET_EVENTS.VIDEO_SYNC, { roomId: room.id })}
+            onPress={() => {
+              const sock = socketRef.current;
+              if (!sock) return;
+              void syncMobileClock(sock).then(() => {
+                sock.emit(SOCKET_EVENTS.VIDEO_SYNC, { roomId: room.id });
+              });
+            }}
             className="rounded-full bg-[#8B5CF6] px-3 py-1.5"
           >
             <Text className="text-xs font-semibold text-white">Sync</Text>
@@ -614,6 +658,7 @@ export default function MobileWatchRoomScreen() {
               videoViewRef={videoViewRef}
               activeCueText={activeCueText}
               onPlayerReady={handlePlayerReady}
+              onStatusChange={handlePlayerStatusChange}
               onSyncTrigger={handleSyncTrigger}
               onStreamError={setStatusMsg}
             />

@@ -1129,7 +1129,17 @@ function RoomTheaterView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => socketRef.current?.emit(SOCKET_EVENTS.VIDEO_SYNC, { roomId })}
+            onClick={() => {
+              const sock = socketRef.current;
+              if (!sock) return;
+              void syncServerClock(sock).then(() => {
+                if (isHost) {
+                  emitControl(SOCKET_EVENTS.VIDEO_SEEK, { positionSec: livePositionSec });
+                } else {
+                  sock.emit(SOCKET_EVENTS.VIDEO_SYNC, { roomId });
+                }
+              });
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C2033] px-3 py-2 text-xs font-semibold text-[#F8FAFC] ring-1 ring-white/10 hover:ring-[#8B5CF6]"
           >
             <RefreshCw className="h-3.5 w-3.5" />

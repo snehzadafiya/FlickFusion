@@ -51,6 +51,7 @@ export { convertSrtToVtt, parseSubtitleCues, type SubtitleCue } from './subtitle
 export {
   EventDeduplicator,
   computeDriftCorrection,
+  measureBestClockOffsetMs,
   projectPlaybackPosition,
   type DriftCorrectionDecision,
   type SyncPlaybackProjectionInput,
