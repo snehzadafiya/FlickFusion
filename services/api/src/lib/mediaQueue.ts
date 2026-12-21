@@ -162,6 +162,11 @@ export async function processMediaFileInline(job: MediaProcessingJobData): Promi
 }
 
 export async function enqueueMediaProcessingJob(job: MediaProcessingJobData): Promise<void> {
+  if (env.MEDIA_PROCESS_INLINE) {
+    void processMediaFileInline(job);
+    return;
+  }
+
   const redisHealth = await getRedisHealth();
   const queue = getMediaQueue();
   if (redisHealth === 'connected' && queue) {

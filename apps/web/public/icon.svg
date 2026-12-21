@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ffGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6" />
+      <stop offset="100%" stop-color="#EC4899" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0B0D17" />
+  <rect x="36" y="36" width="440" height="440" rx="92" fill="url(#ffGrad)" fill-opacity="0.16" stroke="url(#ffGrad)" stroke-width="18" />
+  <path d="M196 154L368 256L196 358V154Z" fill="url(#ffGrad)" />
+</svg>

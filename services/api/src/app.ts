@@ -42,7 +42,7 @@ export function createApp(): Express {
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || env.corsOrigins.includes(origin) || origin === env.WEB_APP_URL) {
+        if (env.isAllowedOrigin(origin)) {
           callback(null, true);
           return;
         }

@@ -174,7 +174,7 @@ export function attachSocketServer(httpServer: http.Server): Server {
   const io = new Server(httpServer, {
     cors: {
       origin(origin, callback) {
-        if (!origin || env.corsOrigins.includes(origin) || origin === env.WEB_APP_URL) {
+        if (env.isAllowedOrigin(origin)) {
           callback(null, true);
           return;
         }

@@ -287,7 +287,12 @@ export async function startSubtitleGenerationJob(
 
   let mediaPathOrUrl = '';
   if (source.sourceType === 'UPLOADED') {
-    mediaPathOrUrl = resolveUploadedSourceFilePath(source.filePathOrKey);
+    if (env.AI_REMOTE_STREAM_FETCH) {
+      const { token } = signMediaStreamToken({ userId, mediaId: media.id, sourceId: source.id });
+      mediaPathOrUrl = `${env.API_BASE_URL}/api/stream/file/${encodeURIComponent(source.id)}?token=${encodeURIComponent(token)}`;
+    } else {
+      mediaPathOrUrl = resolveUploadedSourceFilePath(source.filePathOrKey);
+    }
   } else if (source.sourceType === 'LOCAL_HOST' && source.host?.localIp && source.host.port) {
     const { token } = signMediaStreamToken({ userId, mediaId: media.id, sourceId: source.id });
     mediaPathOrUrl = `http://${source.host.localIp}:${source.host.port}/stream/${encodeURIComponent(source.id)}?token=${encodeURIComponent(token)}`;

@@ -1,0 +1,17 @@
+{
+  "name": "FlickFusion",
+  "short_name": "FlickFusion",
+  "description": "AI-powered social video streaming, watch parties, and cross-device media hub.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0D17",
+  "theme_color": "#8B5CF6",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

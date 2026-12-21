@@ -26,23 +26,24 @@ function extractDeviceContext(req: Request): RequestDeviceContext {
   };
 }
 
+function getRefreshCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: (env.useCrossSiteCookies ? 'none' : 'lax') as 'none' | 'lax',
+    secure: env.useCrossSiteCookies || env.isProduction,
+    path: '/api/auth',
+  };
+}
+
 function setRefreshCookie(res: Response, refreshToken: string) {
   res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.isProduction,
-    path: '/api/auth',
+    ...getRefreshCookieOptions(),
     maxAge: env.JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
   });
 }
 
 function clearRefreshCookie(res: Response) {
-  res.clearCookie(REFRESH_COOKIE_NAME, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: env.isProduction,
-    path: '/api/auth',
-  });
+  res.clearCookie(REFRESH_COOKIE_NAME, getRefreshCookieOptions());
 }
 
 function formatSessionResponse(req: Request, res: Response, session: Awaited<ReturnType<typeof loginUser>>) {

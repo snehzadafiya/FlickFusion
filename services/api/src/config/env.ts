@@ -5,13 +5,22 @@ import { z } from 'zod';
 dotenv.config({ path: path.resolve(process.cwd(), '../../.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
+const booleanFlag = z
+  .union([z.boolean(), z.enum(['true', 'false'])])
+  .optional()
+  .transform((v) => (v === undefined ? undefined : v === true || v === 'true'));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  API_PORT: z.coerce.number().int().positive().default(4000),
+  PORT: z.coerce.number().int().positive().optional(),
+  API_PORT: z.coerce.number().int().positive().optional(),
   API_HOST: z.string().default('0.0.0.0'),
   API_BASE_URL: z.string().url().default('http://localhost:4000'),
   WEB_APP_URL: z.string().url().default('http://localhost:5173'),
   CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:8081'),
+  CROSS_SITE_COOKIES: booleanFlag,
+  MEDIA_PROCESS_INLINE: booleanFlag.transform((v) => Boolean(v)),
+  AI_REMOTE_STREAM_FETCH: booleanFlag.transform((v) => Boolean(v)),
   DATABASE_URL: z
     .string()
     .min(1)
@@ -71,11 +80,45 @@ if (parsed.NODE_ENV === 'production') {
   }
 }
 
+function normalizeUrlOrigin(rawUrl: string): string {
+  const cleaned = rawUrl.trim().replace(/\/+$/, '');
+  try {
+    return new URL(cleaned).origin;
+  } catch {
+    return cleaned;
+  }
+}
+
+const normalizedApiBaseUrl = parsed.API_BASE_URL.trim().replace(/\/+$/, '');
+const normalizedWebAppUrl = parsed.WEB_APP_URL.trim().replace(/\/+$/, '');
+const apiOrigin = normalizeUrlOrigin(normalizedApiBaseUrl);
+const webOrigin = normalizeUrlOrigin(normalizedWebAppUrl);
+const corsOrigins = Array.from(
+  new Set(
+    parsed.CORS_ORIGINS.split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+      .concat(webOrigin),
+  ),
+);
+const isHttpsSplitOrigin =
+  normalizedApiBaseUrl.startsWith('https://') &&
+  normalizedWebAppUrl.startsWith('https://') &&
+  apiOrigin !== webOrigin;
+
 export const env = {
   ...parsed,
-  corsOrigins: parsed.CORS_ORIGINS.split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  API_PORT: parsed.PORT ?? parsed.API_PORT ?? 4000,
+  API_BASE_URL: normalizedApiBaseUrl,
+  WEB_APP_URL: normalizedWebAppUrl,
+  AI_SERVICE_URL: parsed.AI_SERVICE_URL.trim().replace(/\/+$/, ''),
+  corsOrigins,
+  useCrossSiteCookies: parsed.CROSS_SITE_COOKIES ?? isHttpsSplitOrigin,
+  isAllowedOrigin(origin: string | undefined): boolean {
+    if (!origin) return true;
+    const normalized = origin.trim().replace(/\/+$/, '');
+    return corsOrigins.includes(normalized) || normalized === webOrigin;
+  },
   avatarStorageAbsPath: path.resolve(process.cwd(), parsed.AVATAR_STORAGE_PATH),
   mediaStorageAbsPath: path.resolve(process.cwd(), parsed.MEDIA_STORAGE_PATH),
   thumbnailStorageAbsPath: path.resolve(process.cwd(), parsed.THUMBNAIL_STORAGE_PATH),
@@ -85,7 +128,7 @@ export const env = {
   isTest: parsed.NODE_ENV === 'test',
   isGoogleOAuthConfigured: Boolean(parsed.GOOGLE_CLIENT_ID),
   isRedisConfigured: Boolean(parsed.REDIS_URL),
-  isAiConfigured: Boolean(parsed.AI_SERVICE_URL),
+  isAiConfigured: Boolean(parsed.AI_SERVICE_URL.trim()),
   isLlmConfigured: Boolean(parsed.GEMINI_API_KEY || parsed.OPENAI_API_KEY),
   isTurnConfigured: Boolean(parsed.TURN_SERVER_URL),
   isExpoPushConfigured: Boolean(parsed.EXPO_PROJECT_ID),
