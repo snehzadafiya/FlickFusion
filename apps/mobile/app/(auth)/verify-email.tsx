@@ -47,10 +47,10 @@ export default function MobileVerifyEmailScreen() {
         paddingHorizontal: 24,
       }}
     >
-      <View className="rounded-3xl border border-white/10 bg-[#131625] p-6">
+      <View className="rounded-3xl border border-white/15 bg-[#131625] p-6">
         <Text className="text-xl font-bold text-[#F8FAFC]">Verify Your Email</Text>
-        <Text className="mt-1 text-sm text-[#94A3B8]">
-          Enter the verification token sent to your account email.
+        <Text className="mt-1 text-sm text-[#CBD5E1]">
+          Enter your verification token if available, or skip for now to start streaming.
         </Text>
 
         {message && (
@@ -63,8 +63,8 @@ export default function MobileVerifyEmailScreen() {
           value={token}
           onChangeText={setToken}
           placeholder="Verification token"
-          placeholderTextColor="#64748B"
-          className="mt-4 rounded-xl border border-white/10 bg-[#1C2033] px-4 py-3 text-xs text-[#F8FAFC]"
+          placeholderTextColor="#94A3B8"
+          className="mt-4 rounded-xl border border-white/15 bg-[#1C2033] px-4 py-3 text-xs text-[#F8FAFC]"
         />
 
         <Pressable
@@ -77,8 +77,13 @@ export default function MobileVerifyEmailScreen() {
           </Text>
         </Pressable>
 
-        <Pressable onPress={() => router.replace('/(tabs)')} className="mt-4 items-center">
-          <Text className="text-xs font-medium text-[#94A3B8]">Verify later</Text>
+        <Pressable
+          onPress={() => router.replace('/(tabs)')}
+          className="mt-3 items-center rounded-xl border border-white/15 bg-[#1C2033] py-3"
+        >
+          <Text className="text-sm font-semibold text-[#D8B4FE]">
+            Skip for now · Continue to FlickFusion
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>

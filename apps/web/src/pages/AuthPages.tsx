@@ -443,7 +443,7 @@ export function VerifyEmailPage() {
   return (
     <AuthLayout
       title="Verify your email"
-      subtitle="Enter your verification token to activate full account permissions."
+      subtitle="Enter your verification token if SMTP email is enabled, or skip for now to start streaming."
     >
       {verified ? (
         <div className="space-y-4 text-center">
@@ -487,6 +487,13 @@ export function VerifyEmailPage() {
           >
             <ShieldCheck className="h-4 w-4" />
             <span>{submitting ? 'Verifying...' : 'Verify Email'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(user ? '/' : '/login')}
+            className="w-full rounded-xl border border-white/15 bg-[#1C2033] py-2.5 text-sm font-semibold text-[#D8B4FE] transition hover:border-[#8B5CF6]"
+          >
+            Skip for now · Continue to FlickFusion
           </button>
 
           <div className="border-t border-white/10 pt-4">

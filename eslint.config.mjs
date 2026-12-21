@@ -16,6 +16,7 @@ export default tseslint.config(
       '**/.venv/**',
       '**/.pytest_cache/**',
       '**/coverage/**',
+      '**/storage/**',
       '**/prisma/generated/**',
       '**/*.config.cjs',
       '**/*.config.js',
