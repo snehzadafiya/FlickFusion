@@ -6,12 +6,19 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def resolve_env_files(config_file: Path | None = None) -> tuple[str, ...]:
+    """Build dotenv paths safely when flattened inside Docker (/app/app/config.py)."""
+    parents = (config_file or Path(__file__)).resolve().parents
+    files: list[str] = []
+    if len(parents) > 3:
+        files.append(str(parents[3] / ".env"))
+    files.append(".env")
+    return tuple(files)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(
-            str(Path(__file__).resolve().parents[3] / ".env"),
-            ".env",
-        ),
+        env_file=resolve_env_files(),
         extra="ignore",
     )
 

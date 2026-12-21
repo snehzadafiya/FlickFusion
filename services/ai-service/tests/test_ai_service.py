@@ -5,11 +5,12 @@ import math
 import os
 import subprocess
 import tempfile
+from pathlib import Path
 import numpy as np
 from fastapi.testclient import TestClient
 
 from app.assistant import answer_movie_question
-from app.config import settings
+from app.config import resolve_env_files, settings
 from app.embeddings import DIMENSIONS, embed_texts, semantic_search_chunks
 from app.main import app
 from app.moderation import evaluate_chat_message
@@ -262,3 +263,8 @@ def test_ffmpeg_pcm_wav_decoding_passes_float32_ndarray_to_whisper(monkeypatch) 
     assert len(res.cues) == 1
     assert res.cues[0].text == "Hello world from FlickFusion."
     assert "00:00:00.000 --> 00:00:01.500" in res.vtt_content
+
+
+def test_resolve_env_files_handles_shallow_container_depth() -> None:
+    shallow = resolve_env_files(Path("/app/app/config.py"))
+    assert shallow == (".env",)
