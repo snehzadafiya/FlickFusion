@@ -65,6 +65,9 @@ export function RoomsPage() {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { showToast } = useToast();
+  const handleLeaveToLobby = useCallback(() => {
+    navigate('/rooms');
+  }, [navigate]);
 
   if (!user) {
     return (
@@ -93,7 +96,7 @@ export function RoomsPage() {
     <RoomTheaterView
       roomId={roomId}
       inviteCodeHint={searchParams.get('code') ?? ''}
-      onLeaveToLobby={() => navigate('/rooms')}
+      onLeaveToLobby={handleLeaveToLobby}
       showToast={showToast}
       currentUserId={user.id}
     />

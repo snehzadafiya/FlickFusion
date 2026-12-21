@@ -161,6 +161,7 @@ function RoomSyncedPlayer({
 export default function MobileWatchRoomScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const routerRef = useRef(router);
   const user = useMobileAuthStore((s) => s.user);
   const videoViewRef = useRef<VideoView | null>(null);
   const playerRef = useRef<VideoPlayer | null>(null);
@@ -170,6 +171,7 @@ export default function MobileWatchRoomScreen() {
   const roomMediaIdRef = useRef<string | null>(null);
   const playerStatusRef = useRef<'idle' | 'loading' | 'readyToPlay' | 'error'>('loading');
   const lastPeriodicSeekAtRef = useRef<number>(0);
+  const lastLocalHostControlAtRef = useRef<number>(0);
   const lastAppliedSeqRef = useRef<number>(0);
 
   const [room, setRoom] = useState<WatchRoomDto | null>(null);
@@ -203,6 +205,12 @@ export default function MobileWatchRoomScreen() {
   });
 
   const isHost = room?.hostId === user?.id;
+  const isHostRef = useRef(isHost);
+
+  useEffect(() => {
+    routerRef.current = router;
+    isHostRef.current = isHost;
+  }, [router, isHost]);
 
   const playableUrl = useMemo(() => {
     if (!stream) return '';
@@ -303,11 +311,22 @@ export default function MobileWatchRoomScreen() {
         return;
       }
 
+      const nowMs = Date.now();
+      if (isHostRef.current && nowMs - lastLocalHostControlAtRef.current < 2500) {
+        lastAppliedSeqRef.current = activeSync.sequence;
+        return;
+      }
+
       const seqChanged = activeSync.sequence !== lastAppliedSeqRef.current;
       const isAuthoritativeChange = forceSeek || seqChanged;
-      const nowMs = Date.now();
       const nowServerMs = nowMs + getMobileClockOffsetMs();
-      const targetPos = projectPlaybackPosition(activeSync, nowServerMs);
+      const rawTargetPos = projectPlaybackPosition(activeSync, nowServerMs);
+      const duration =
+        typeof targetPlayer.duration === 'number' && Number.isFinite(targetPlayer.duration) && targetPlayer.duration > 0
+          ? targetPlayer.duration
+          : 0;
+      const targetPos = duration > 0 ? Math.min(duration, rawTargetPos) : rawTargetPos;
+      const atEndOfMedia = duration > 0 && targetPos >= duration - 0.25;
       const tolerance = isAuthoritativeChange ? 0.45 : 1.5;
       const drift = computeDriftCorrection(
         targetPlayer.currentTime || 0,
@@ -328,7 +347,7 @@ export default function MobileWatchRoomScreen() {
         targetPlayer.playbackRate = targetRate;
       }
 
-      if (activeSync.isPlaying) {
+      if (activeSync.isPlaying && !atEndOfMedia) {
         if (!targetPlayer.playing) {
           targetPlayer.play();
         }
@@ -487,11 +506,11 @@ export default function MobileWatchRoomScreen() {
       };
 
       const onRoomClosed = (payload: { roomId: string }) => {
-        if (payload.roomId === room.id) router.replace('/(tabs)/rooms');
+        if (payload.roomId === room.id) routerRef.current.replace('/(tabs)/rooms');
       };
 
       const onRoomKicked = (payload: { roomId: string }) => {
-        if (payload.roomId === room.id) router.replace('/(tabs)/rooms');
+        if (payload.roomId === room.id) routerRef.current.replace('/(tabs)/rooms');
       };
 
       const onRoomChat = (msg: MessageDto) => {
@@ -532,19 +551,20 @@ export default function MobileWatchRoomScreen() {
     });
 
     const driftTimer = setInterval(() => {
-      if (latestSyncRef.current) {
+      if (!isHost && latestSyncRef.current) {
         applySyncPayload(latestSyncRef.current, false);
       }
-    }, 2500);
+    }, 3000);
 
     return () => {
       mounted = false;
       clearInterval(driftTimer);
       cleanupRoomSocket?.();
     };
-  }, [room?.id, room?.conversationId, applySyncPayload, loadStream, router]);
+  }, [room?.id, room?.conversationId, isHost, applySyncPayload, loadStream]);
 
   const emitHostControl = (event: string, data: Record<string, unknown>) => {
+    lastLocalHostControlAtRef.current = Date.now();
     socketRef.current?.emit(event, {
       roomId: id,
       eventId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

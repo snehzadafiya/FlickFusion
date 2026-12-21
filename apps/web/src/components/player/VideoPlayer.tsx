@@ -73,9 +73,22 @@ export function VideoPlayer({
   const applyingRemoteSyncRef = useRef(false);
   const lastAppliedSeqRef = useRef<number>(0);
   const lastPeriodicSeekAtRef = useRef<number>(0);
-  const bufferingStartedAtRef = useRef<number | null>(null);
+  const lastLocalHostControlAtRef = useRef<number>(0);
   const seekThrottleTimerRef = useRef<number | null>(null);
   const pendingHostSeekSecRef = useRef<number | null>(null);
+  const onProgressSaveRef = useRef(onProgressSave);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+  const onHostPlayRef = useRef(onHostPlay);
+  const onHostPauseRef = useRef(onHostPause);
+  const onHostSeekRef = useRef(onHostSeek);
+
+  useEffect(() => {
+    onProgressSaveRef.current = onProgressSave;
+    onTimeUpdateRef.current = onTimeUpdate;
+    onHostPlayRef.current = onHostPlay;
+    onHostPauseRef.current = onHostPause;
+    onHostSeekRef.current = onHostSeek;
+  }, [onProgressSave, onTimeUpdate, onHostPlay, onHostPause, onHostSeek]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
@@ -98,14 +111,15 @@ export function VideoPlayer({
 
   const saveProgressNow = useCallback(() => {
     const video = videoRef.current;
-    if (!video || !onProgressSave) return;
+    const progressCb = onProgressSaveRef.current;
+    if (!video || !progressCb) return;
     const pos = Math.floor(video.currentTime);
     const dur = Math.floor(video.duration || 0);
     if (pos !== lastSavedSecRef.current && dur > 0) {
       lastSavedSecRef.current = pos;
-      onProgressSave(pos, dur);
+      progressCb(pos, dur);
     }
-  }, [onProgressSave]);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -158,7 +172,7 @@ export function VideoPlayer({
 
     const handleTimeUpdate = () => {
       setCurrentTime(video.currentTime);
-      onTimeUpdate?.(video.currentTime);
+      onTimeUpdateRef.current?.(video.currentTime);
       if (Math.abs(video.currentTime - lastSavedSecRef.current) >= 5) {
         saveProgressNow();
       }
@@ -169,18 +183,14 @@ export function VideoPlayer({
       setIsPlaying(false);
       saveProgressNow();
     };
-    const handleWaiting = () => {
-      setIsBuffering(true);
-      if (!readOnlyTransport && !applyingRemoteSyncRef.current && bufferingStartedAtRef.current === null) {
-        bufferingStartedAtRef.current = Date.now();
-      }
-    };
-    const handlePlaying = () => {
-      setIsBuffering(false);
-      const startedAt = bufferingStartedAtRef.current;
-      bufferingStartedAtRef.current = null;
-      if (!readOnlyTransport && startedAt !== null && Date.now() - startedAt > 650) {
-        onHostSeek?.(video.currentTime || 0);
+    const handleWaiting = () => setIsBuffering(true);
+    const handlePlaying = () => setIsBuffering(false);
+    const handleEnded = () => {
+      setIsPlaying(false);
+      saveProgressNow();
+      if (!readOnlyTransport && !applyingRemoteSyncRef.current) {
+        lastLocalHostControlAtRef.current = Date.now();
+        onHostPauseRef.current?.(video.duration || video.currentTime || 0);
       }
     };
 
@@ -190,6 +200,7 @@ export function VideoPlayer({
     video.addEventListener('pause', handlePause);
     video.addEventListener('waiting', handleWaiting);
     video.addEventListener('playing', handlePlaying);
+    video.addEventListener('ended', handleEnded);
 
     return () => {
       if (seekThrottleTimerRef.current !== null) {
@@ -201,8 +212,9 @@ export function VideoPlayer({
       video.removeEventListener('pause', handlePause);
       video.removeEventListener('waiting', handleWaiting);
       video.removeEventListener('playing', handlePlaying);
+      video.removeEventListener('ended', handleEnded);
     };
-  }, [initialPositionSec, saveProgressNow, onTimeUpdate, onHostSeek, readOnlyTransport]);
+  }, [initialPositionSec, saveProgressNow, readOnlyTransport]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -236,14 +248,22 @@ export function VideoPlayer({
       const video = videoRef.current;
       if (!video) return;
 
+      const nowMs = Date.now();
+      // Never let the host's own recent Play/Pause/Seek echo jump or stall the host player
+      if (!readOnlyTransport && nowMs - lastLocalHostControlAtRef.current < 2500) {
+        return;
+      }
+
       if (!forceSeek && video.readyState < 3) {
         return;
       }
 
-      const nowMs = Date.now();
       const nowServerMs = nowMs + target.clockOffsetMs;
-      const desiredPos = projectPlaybackPosition(target, nowServerMs);
-      const tolerance = forceSeek ? 0.35 : readOnlyTransport ? 1.35 : 2.2;
+      const rawDesiredPos = projectPlaybackPosition(target, nowServerMs);
+      const hasDuration = Number.isFinite(video.duration) && video.duration > 0;
+      const desiredPos = hasDuration ? Math.min(video.duration, rawDesiredPos) : rawDesiredPos;
+      const atEndOfMedia = hasDuration && desiredPos >= video.duration - 0.25;
+      const tolerance = forceSeek ? 0.45 : 1.5;
       const drift = computeDriftCorrection(video.currentTime || 0, desiredPos, tolerance);
 
       applyingRemoteSyncRef.current = true;
@@ -254,25 +274,21 @@ export function VideoPlayer({
 
       if (
         drift.action === 'seek' &&
-        (forceSeek || nowMs - lastPeriodicSeekAtRef.current >= 4000)
+        (forceSeek || nowMs - lastPeriodicSeekAtRef.current >= 4500)
       ) {
-        const clamped =
-          Number.isFinite(video.duration) && video.duration > 0
-            ? Math.min(video.duration, desiredPos)
-            : desiredPos;
-        video.currentTime = clamped;
-        setCurrentTime(clamped);
+        video.currentTime = desiredPos;
+        setCurrentTime(desiredPos);
         lastPeriodicSeekAtRef.current = nowMs;
       }
 
-      if (target.isPlaying && video.paused) {
+      if (target.isPlaying && !atEndOfMedia && video.paused) {
         void video.play().catch(() => {
           // Browsers may block autoplay with audio until interaction; mute fallback allows sync
           video.muted = true;
           setIsMuted(true);
           void video.play().catch(() => undefined);
         });
-      } else if (!target.isPlaying && !video.paused) {
+      } else if ((!target.isPlaying || atEndOfMedia) && !video.paused) {
         video.pause();
       }
 
@@ -292,41 +308,43 @@ export function VideoPlayer({
     }
   }, [syncTarget, applyRemoteSyncState]);
 
-  // Continuous lightweight drift check when watching in a room
+  // Continuous lightweight drift check for viewers (host stays authoritative without self-seeking)
   useEffect(() => {
-    if (!syncTarget) return;
+    if (!syncTarget || !readOnlyTransport) return;
     const timer = window.setInterval(() => {
       applyRemoteSyncState(syncTarget, false);
-    }, 2500);
+    }, 3000);
     return () => window.clearInterval(timer);
-  }, [syncTarget, applyRemoteSyncState]);
+  }, [syncTarget, readOnlyTransport, applyRemoteSyncState]);
 
   const togglePlay = useCallback(() => {
     if (readOnlyTransport) return;
     const video = videoRef.current;
     if (!video) return;
+    lastLocalHostControlAtRef.current = Date.now();
     if (video.paused) {
       void video.play().catch(() => undefined);
-      onHostPlay?.(video.currentTime || 0);
+      onHostPlayRef.current?.(video.currentTime || 0);
     } else {
       video.pause();
-      onHostPause?.(video.currentTime || 0);
+      onHostPauseRef.current?.(video.currentTime || 0);
     }
-  }, [readOnlyTransport, onHostPlay, onHostPause]);
+  }, [readOnlyTransport]);
 
   const seekBy = useCallback(
     (deltaSec: number) => {
       if (readOnlyTransport) return;
       const video = videoRef.current;
       if (!video) return;
+      lastLocalHostControlAtRef.current = Date.now();
       const next = Math.max(0, Math.min(video.duration || 0, video.currentTime + deltaSec));
       video.currentTime = next;
       setCurrentTime(next);
       setSeekFeedback(deltaSec > 0 ? `+${deltaSec}s` : `${deltaSec}s`);
       window.setTimeout(() => setSeekFeedback(null), 650);
-      onHostSeek?.(next);
+      onHostSeekRef.current?.(next);
     },
-    [readOnlyTransport, onHostSeek],
+    [readOnlyTransport],
   );
 
   const toggleMute = useCallback(() => {
@@ -510,6 +528,7 @@ export function VideoPlayer({
             const val = Number(e.target.value);
             if (videoRef.current) videoRef.current.currentTime = val;
             setCurrentTime(val);
+            lastLocalHostControlAtRef.current = Date.now();
             pendingHostSeekSecRef.current = val;
             if (seekThrottleTimerRef.current === null) {
               seekThrottleTimerRef.current = window.setTimeout(() => {
@@ -517,13 +536,14 @@ export function VideoPlayer({
                 if (pendingHostSeekSecRef.current !== null) {
                   const committed = pendingHostSeekSecRef.current;
                   pendingHostSeekSecRef.current = null;
-                  onHostSeek?.(committed);
+                  onHostSeekRef.current?.(committed);
                 }
               }, 180);
             }
           }}
           onPointerUp={() => {
             if (readOnlyTransport) return;
+            lastLocalHostControlAtRef.current = Date.now();
             if (seekThrottleTimerRef.current !== null) {
               window.clearTimeout(seekThrottleTimerRef.current);
               seekThrottleTimerRef.current = null;
@@ -531,7 +551,7 @@ export function VideoPlayer({
             if (pendingHostSeekSecRef.current !== null) {
               const committed = pendingHostSeekSecRef.current;
               pendingHostSeekSecRef.current = null;
-              onHostSeek?.(committed);
+              onHostSeekRef.current?.(committed);
             }
           }}
           className={`mb-2.5 h-1.5 w-full accent-[#8B5CF6] ${
